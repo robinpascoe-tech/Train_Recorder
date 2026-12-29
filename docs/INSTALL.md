@@ -246,7 +246,8 @@ The wizard prompts are intentionally short. Use this reference when deciding wha
 
 | Prompt | Meaning |
 | --- | --- |
-| Site name | Human-friendly name for this recorder site. Used as the default feed name and in generated config metadata. |
+| Site name | Dashboard identity and default feed name. |
+| Site location / Site description | Optional single-line display fields. Enter keeps the value and `-` clears it. These fields are independent of Broadcastify metadata. |
 | How many frequencies should be recorded | Number of NFM channels to receive and record. All configured frequencies must fit within the usable bandwidth of the selected SDR. |
 | Frequency N in MHz | Radio frequency for this channel, in MHz, for example `160.545`. |
 | Channel env name | Short service/config identifier for the channel, for example `freq160545`. This becomes `/etc/train-recorder/<name>.env` and `vox@<name>.service`, so use letters, numbers, dots, underscores, or dashes only. |
@@ -359,7 +360,7 @@ For long-running installs, configure journal retention so service logs cannot sl
 
 ## Optional Dashboard
 
-The optional dashboard is a small read-only Flask app that uses the same status JSON as `site_config.sh doctor --json`. It is intended for LAN use and listens on port `8080` by default. The dashboard service requires the Debian/Raspberry Pi OS package `python3-flask`.
+The optional dashboard is a small read-only Flask app that shares the status collector with `site_config.sh doctor --json`. It is intended for LAN use and listens on port `8080` by default. The dashboard service requires the Debian/Raspberry Pi OS package `python3-flask`.
 
 Install Flask if the installer did not already do it. Current `install.sh` also checks for Flask when you choose to enable the dashboard from the installer, but manual installs should install it explicitly:
 
@@ -383,7 +384,20 @@ http://<pi-address>:8080/
 
 The service uses `DASHBOARD_HOST` and `DASHBOARD_PORT` environment variables from the systemd unit. Do not expose the dashboard directly to the internet; if remote access is needed, put authentication and TLS in front of it with a separate reverse proxy or VPN.
 
-The dashboard also shows recent recorder `Saved ...` journal events per channel so activity remains visible after rclone has moved local MP3s. The optional history timer updates both `status-history.json` and `incidents.json` in `/var/lib/train-recorder` every five minutes. It can run without Flask. On an existing installation, update the scripts together, including `Scripts/reliability.py`, and restart the dashboard if it is running. The monitoring upgrade needs no recorder restart or site configuration apply.
+For an existing installation, update the Python scripts, `Scripts/templates/dashboard.html` and the entire `Scripts/static/` directory together. Restart the dashboard if running. The existing history timer runs the updated collector on its next activation. No extra timer, database, browser test dependency or recorder restart is needed for the dashboard code upgrade.
+
+To customize the heading, edit the existing `site` mapping in `/etc/train-recorder/site.yaml`. For example, retain the other site settings alongside these fields.
+
+```yaml
+site:
+  name: "North Junction"
+  location: "Northern Ontario"
+  description: "Railway radio monitor"
+```
+
+Use the wizard or edit the YAML and follow the normal generate, plan, diff, apply and doctor workflow. Inspect differences in `common.env` for local overrides, including Wi-Fi remedy settings, before applying. Applying generated configuration restarts recorder services. Sites that skip configuration changes retain the hostname fallback until site settings are generated.
+
+The optional history timer runs every five minutes without requiring Flask. See [Dashboard History](OPERATIONS.md#dashboard-history) for storage paths and retention. Verify all tabs, the site heading and the [display controls](OPERATIONS.md#v160-dashboard-preview) on the LAN.
 
 After the first timer run, check the collector and look for a recent `as_of` timestamp in the stream section of doctor.
 

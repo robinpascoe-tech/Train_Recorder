@@ -77,13 +77,17 @@ Independent offline alerts remain a follow-up. A frozen recorder cannot report i
 
 ### v1.6.0 — Operator dashboard
 
-In development on `develop/v1.6.0`. The [dashboard preview](OPERATIONS.md#v160-dashboard-preview) separates the mobile overview, historical charts and detailed checks. It includes hourly save counts, sampled service activity, hardware and network trends, installed software versions and basic channel configuration checks.
+Implemented on `develop/v1.6.0` and pending field validation. See the [dashboard preview](OPERATIONS.md#v160-dashboard-preview).
 
-Before release, validate on a test Pi with real journal gaps and a growing archive. Airtime needs duration metadata from the recording analytics work. Full desired-state comparison remains available through `site_config.sh diff`. Keep access private and document authenticated proxy options.
+- **Phase 1 completed.** Batched status queries, shared cache, immediate page shell, lighter refresh responses, stale monitoring checks, persistent channel activity, deployment checks, diagnostics archives and automated Chromium coverage.
+- **Phase 2 completed.** Configurable site identity and channel labels, software inventory, light and dark themes, system appearance and configurable refresh. Channel states indicate monitoring, quiet periods, recent saves and faults. [SOX buffering tests](HARDWARE.md#v160-activity-indicator-investigation) ruled out file growth as a reliable live indicator.
+- **Phase 3 pending.** Staged Pi and simulated history checks passed. Validate the upgrade, real reboot persistence, sustained performance and recording continuity using the [release checklist](RELEASE.md#v160-validation-before-tagging). Keep the dashboard private and read-only.
+
+Full desired-state comparison remains available through `site_config.sh diff`. Consider authenticated proxy examples in a future update.
 
 ### v1.7.0 — Recording analytics
 
-Capture metadata before rclone moves files. Evaluate a small SQLite store with batched writes and configurable retention for channel, time, duration, bytes, peak and RMS levels, clipping and upload outcome. Compare hourly and daily traffic, busiest periods, airtime, utilization and audio quality. Flag short bursts, stuck squelch, unusually quiet or clipped audio, activity changes and prolonged silence for operator review. Leave tuning manual.
+Build on the hourly save counts already available in v1.6.0. Investigate a reliable VOX activity signal and capture duration metadata before rclone moves files. Evaluate a small SQLite store with batched writes and configurable retention for channel, time, duration, bytes, peak and RMS levels, clipping and upload outcome. Compare hourly and daily traffic, busiest periods, airtime, utilization and audio quality. Flag short bursts, stuck squelch, unusually quiet or clipped audio, activity changes and prolonged silence for operator review. Leave tuning manual.
 
 ### v1.8.0 — Multiple sites and replacement
 

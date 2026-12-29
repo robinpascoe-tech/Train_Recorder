@@ -149,13 +149,32 @@ sudo systemctl restart train-recorder-dashboard.service
 
 ### v1.6.0 dashboard preview
 
-[Desktop overview](assets/dashboard-overview.png) · [Mobile overview](assets/dashboard-mobile.png). Both use simulated data.
+[Desktop overview](assets/dashboard-overview.png) · [Dark theme](assets/dashboard-dark.png) · [Mobile overview](assets/dashboard-mobile.png). All use simulated data.
 
-- **Overview** shows the recorder, channel activity, stream, network, sync and recent incidents. Choose 6, 12 or 24 hours of recording activity. Hover, tap or focus a bar group for the logged saves in that hour. Each save represents one completed file. Log rotation, restarts and short journal lookbacks can reduce counts. A zero means no saves were found in the available entries. The journal does not report airtime.
-- **Trends** shows 24 hours, 7 days or 30 days of temperature, signal, pending uploads, network health, clipping and service activity. The display gives each available observation equal weight. An active service sample indicates that systemd reported the service active at collection time. Missing hours cannot establish uptime. Groups without samples are shaded.
+- **Overview** shows the recorder, channel activity, stream, network, sync and recent incidents. Choose 6, 12 or 24 hours of recording activity. Hover, tap or focus a bar group for the logged saves in that hour. Each save represents one completed file. Log rotation, restarts and short journal lookbacks can reduce counts. A zero means a successful probe found no saves for the hour. A missing sample is unknown. The current hour is partial. The journal does not report airtime.
+- **Trends** shows 24 hours, 7 days or 30 days of channel saves, temperature, signal, pending uploads, network health, clipping and service activity. Save counts are totals. Other metrics weight each available observation equally. The charts group observations into one, six or 24 hours respectively. An active service sample indicates that systemd reported the service active at collection time. Missing hours cannot establish uptime. Groups without samples are shaded.
 - **Diagnostics** shows recent job times, stream coverage, network recovery state, storage, watchdog data, software versions and checks. The channel comparison checks configured names, monitor presence and disabled units. Use `site_config.sh diff` to compare the generated configuration with deployed files.
 
-The dashboard refreshes status every 30 seconds while visible. If a request fails, it labels the last response stale. The refresh button requests status again. Set the optional `DASHBOARD_SITE_NAME` in the dashboard service environment to override the hostname heading. Deploy `Scripts/templates/dashboard.html`, `Scripts/static/dashboard.css` and `Scripts/static/dashboard.js` together with the Python scripts. The page uses local assets and requires no external chart service.
+Use the sliders button next to Refresh to choose Light, Dark or Follow system (default). Refresh choices are 15 seconds, 30 seconds (default), one minute, five minutes and manual. Preferences are saved in local browser storage when available. Hidden tabs pause automatic polling. Manual mode still loads the page and retrieves trends on opening that tab. Use Refresh to request an update. A cached response can be reused for ten seconds.
+
+A failed request marks the last response stale. A view older than 15 minutes also warns, even in manual mode. If the network or history sample is stale, inspect its timer and recent service logs. A stale dashboard alone cannot establish that the recorder stopped.
+
+| Channel state | What the operator can infer |
+| --- | --- |
+| Monitoring | Recorder service is active and its PulseAudio source is present. |
+| Just saved | A completed save appeared within 60 seconds of the sample. |
+| Quiet | All 24 displayed hourly bins contain zero saves. Check sample coverage before assuming radio silence. |
+| Clipping | The channel crossed a configured clipping warning threshold. |
+| Check audio | The recorder is active but its monitor source is missing. |
+| Offline | The service did not report an active state. |
+
+SOX can keep an empty MP3 open while waiting and buffer writes during reception. These states do not establish live transmission start or duration.
+
+### Site identity and versions
+
+The heading uses `DASHBOARD_SITE_NAME` from the dashboard service environment, then generated `site.name`, then the hostname. Optional `site.location` and `site.description` appear below the title. These are visible to LAN clients. The service never needs access to the secret-bearing YAML.
+
+Diagnostics reports RailWave Pi, OS, kernel, Python, Flask, available Debian package versions and the RTLSDR-Airband startup banner. Git branch and commit are available in a Git checkout. A copied install or missing startup log can leave fields unknown. Version probes are cached for the dashboard process lifetime. Restart the dashboard after software upgrades.
 
 ### Channel layout and display names
 
@@ -194,7 +213,16 @@ The dashboard reads this file to show sample freshness, operational warning tren
 STATUS_HISTORY_RETENTION_HOURS=24
 ```
 
-The v1.6.0 history timer also saves completed hours to `/var/lib/train-recorder/hourly-history.json`. This archive retains up to 720 hourly groups separately from snapshot retention. The read-only `/api/trends` endpoint combines saved groups with recent samples, including the current partial hour. The dashboard loads these groups when you open Trends and refreshes them every five minutes while visible. Existing snapshots can supply backlog and check history. Hardware and service series start with the first updated collector run.
+The history timer maintains two additional archives in `/var/lib/train-recorder`, each covering up to 720 hours independently of snapshot retention.
+
+| File | Contents |
+| --- | --- |
+| `hourly-history.json` | Completed hours of sample counts and sums. The current partial hour comes from recent snapshots. |
+| `recording-hours.json` | Per-channel counts and the newest observed save timestamp in each hour. No recording filenames or audio. |
+
+The timer merges newly observed saves without counting the same journal window twice. A reboot preserves checkpointed counts on persistent storage. A sudden power loss before the next five-minute run can lose unsampled events. A clock rollback or reusing a channel identifier for a different frequency can affect counts. The overview combines the archive with current journal events. Latest filenames and last saves depend on retained journal entries.
+
+Trends loads `/api/trends` on opening and refreshes every five minutes while visible with automatic refresh enabled. It uses the timer archives, so counts may trail the overview until the next run. Existing snapshots supply backlog and check history. Hardware and service readings start with the updated collector.
 
 Inspect the history directly:
 
@@ -220,7 +248,7 @@ The timer defaults to check-only mode. Set `WIFI_CHECK_REMEDY=true` in `/etc/tra
 
 ### Recovery decisions
 
-The checker retries a failed DNS lookup once. A successful check of a configured rclone remote rules out network recovery, even if another check fails. Otherwise the following rules apply.
+An enabled but inactive dashboard fails its application check. A disabled, inactive dashboard is optional. The checker retries a failed DNS lookup once. A successful check of a configured rclone remote rules out network recovery, even if another check fails. Otherwise the following rules apply.
 
 | Observation | Result in remedy mode |
 |---|---|
@@ -267,7 +295,7 @@ For support or deeper troubleshooting, collect a sanitized diagnostics bundle:
 sudo /opt/train-recorder/Scripts/collect_diagnostics.sh
 ```
 
-The script writes a timestamped `.tar.gz` under `/tmp` by default. It includes the saved incident record at `configs/incidents.json`, doctor output, status JSON, service states, timers, recent journals, package versions, PulseAudio sinks/sources, disk and log usage, recording counts and permissions, rclone reachability checks, and redacted copies of RailWave Pi configs.
+The script writes a timestamped `.tar.gz` under `/tmp` by default. It includes the saved incident record at `configs/incidents.json`, both hourly archives when present, doctor output, status JSON, service states, timers, recent journals, package versions, PulseAudio sinks/sources, disk and log usage, recording counts and permissions, rclone reachability checks, and redacted copies of RailWave Pi configs.
 
 Known sensitive fields such as Broadcastify passwords, mountpoints, rclone tokens, and generic token/secret values are redacted from copied configs. Still review the bundle before sharing it publicly.
 

@@ -60,6 +60,17 @@ The same timer calls `reliability.update()` before collecting a snapshot. It rea
 
 `reliability.report()` combines live hardware probes with saved incident and stream data. The Flask dashboard serves the report under `reliability` in `/api/status`. The `/api/history` endpoint serves rolling snapshots. Dashboard requests and doctor reads never advance the journal sample. See [Incident evidence and stream estimates](OPERATIONS.md#incident-evidence-and-stream-estimates).
 
+The dashboard serves its HTML shell without waiting for recorder probes. Concurrent requests share a locked status cache with a ten-second default lifetime. The status collector batches unit properties and relevant journal messages. Dashboard requests can reuse a matching rclone check up to 15 minutes old. Doctor and the scheduled history collector probe rclone directly.
+
+| Read-only endpoint | Data |
+| --- | --- |
+| `/api/overview` | Dashboard status and summary without the snapshot array. |
+| `/api/status` | Full dashboard status including recent snapshots. |
+| `/api/history` | Snapshot history and summary. |
+| `/api/trends` | Hourly metrics as sum and sample-count pairs, plus per-channel save totals where available. |
+
+The history timer is the only scheduled writer of the [hourly archives](OPERATIONS.md#dashboard-history). Counts use the channel identifier and UTC hour. Each repeated journal scan advances counts only past the latest saved timestamp for that channel and hour. Browsers render timestamps in local time. The overview merges newer observations in memory.
+
 `wifi_check.py` stores the latest probes, last failure and recovery state in `/var/lib/train-recorder/wifi-check.json`. The optional Wi-Fi timer defaults to check-only mode. The recovery decision uses `remedy.loss_count` separately from the general `summary.consecutive_failures` counter. See [Wi-Fi and network check](OPERATIONS.md#wi-fi-and-network-check) for the conditions that permit a reconnect or reboot.
 
 `collect_diagnostics.sh` gathers a sanitized support bundle. It includes doctor output, status JSON, service states, timers, journals, package versions, PulseAudio state, storage usage, recording counts, rclone checks, and redacted copies of RailWave Pi configs.
