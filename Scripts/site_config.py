@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import difflib
+import json
 import os
 import re
 import shutil
@@ -122,6 +123,7 @@ def write_site_yaml(data, path):
         first = True
         for key in [
             "name",
+            "display_name",
             "frequency_mhz",
             "pulse_sink",
             "output_suffix",
@@ -141,7 +143,8 @@ def write_site_yaml(data, path):
                 continue
             prefix = "  - " if first else "    "
             first = False
-            lines.append(f"{prefix}{key}: {yaml_quote(channel[key])}")
+            value = json.dumps(channel[key], ensure_ascii=False) if key == "display_name" else yaml_quote(channel[key])
+            lines.append(f"{prefix}{key}: {value}")
 
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n")
@@ -185,6 +188,9 @@ def validate_site(data):
         if name in names:
             raise SystemExit(f"duplicate channel name: {name}")
         names.add(name)
+        label = channel.get("display_name")
+        if label is not None and (not isinstance(label, str) or not label.isprintable()):
+            raise SystemExit(f"channel {idx} display_name must be a single line of printable text")
 
         sink = pulse_sink(channel, idx - 1)
         if sink in pulse_sinks:
@@ -360,6 +366,11 @@ def generate_channel_env(channel, idx):
         env_line("PULSE_MONITOR", f"{sink}.monitor"),
         env_line("OUTPUT_SUFFIX", output_suffix(channel)),
     ]
+    label = (channel.get("display_name") or "").strip()
+    if label:
+        # This file is both a systemd EnvironmentFile and sourced by Bash.
+        escaped = re.sub(r'([\\$"`])', r"\\\1", label)
+        lines.append(f'CHANNEL_DISPLAY_NAME="{escaped}"')
     for src, dest in [
         ("sox_volume", "SOX_VOLUME"),
         ("start_duration", "START_DURATION"),
@@ -794,6 +805,9 @@ def wizard(path):
                 bool_value(defaults.get("afc"), idx == 0),
             ),
         }
+        label = prompt("Dashboard display name (optional, - to clear)", defaults.get("display_name"))
+        if label and label != "-":
+            channel["display_name"] = label
         for key in ["sox_volume", "stream_ampfactor", "squelch_snr_threshold", "squelch_threshold", "bandwidth", "ctcss"]:
             if key in defaults:
                 channel[key] = defaults[key]

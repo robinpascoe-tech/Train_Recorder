@@ -38,7 +38,12 @@ def read_env_file(path: Path) -> dict[str, str]:
             continue
         key, value = line.split("=", 1)
         key = key.strip()
-        value = value.strip().strip('"').strip("'")
+        value = value.strip()
+        if key == "CHANNEL_DISPLAY_NAME" and len(value) >= 2 and value[0] == value[-1] == '"':
+            # Undo only the quoting used by generate_channel_env, without expansion.
+            value = re.sub(r'\\([\\$"`])', r"\1", value[1:-1])
+        else:
+            value = value.strip('"').strip("'")
         if key:
             values[key] = value
     return values
@@ -437,6 +442,7 @@ def collect_status() -> dict[str, Any]:
             "name": channel,
             "env_file": str(CONFIG_DIR / f"{channel}.env"),
             "configured_name": channel_env.get("CHANNEL_NAME"),
+            "display_name": channel_env.get("CHANNEL_DISPLAY_NAME", "").strip(),
             "frequency_mhz": channel_env.get("FREQUENCY_MHZ", ""),
             "service": service_status(service),
             "pulse_monitor": monitor,

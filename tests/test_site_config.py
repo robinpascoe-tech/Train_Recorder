@@ -1,5 +1,6 @@
 import contextlib
 import io
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -66,6 +67,46 @@ def sample_data(*, remote="onedrive:ONR/test", channels=None, output_root="/tmp/
 
 
 class ValidateSiteTests(unittest.TestCase):
+    def test_display_name_round_trip_and_shell_quoting(self):
+        status = load_script_module("Scripts/status_json.py", "label_status")
+        data = sample_data()
+        channel = data["channels"][0]
+        original = site_config.generate_channel_env(channel, 0)
+        label = r"""O'Brien "East" #2 & $HOME `echo test` \ Dispatch"""
+        channel["display_name"] = label
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "site.yaml"
+            site_config.write_site_yaml(data, path)
+            loaded = site_config.load_site(path)
+            self.assertEqual(loaded["channels"][0]["display_name"], label)
+            output = site_config.generate_files(loaded, Path(folder) / "out")
+            env = output / "freq160545.env"
+            self.assertEqual(status.read_env_file(env)["CHANNEL_DISPLAY_NAME"], label)
+            sourced = subprocess.check_output(["bash", "-c", 'source "$1"; printf "%s" "$CHANNEL_DISPLAY_NAME"', "test", str(env)], text=True)
+            self.assertEqual(sourced, label)
+            self.assertEqual([line for line in env.read_text().splitlines() if not line.startswith("CHANNEL_DISPLAY_NAME=")], original.splitlines())
+            self.assertNotIn("CHANNEL_DISPLAY_NAME", (output / "freq161265.env").read_text())
+
+    def test_wizard_preserves_and_clears_display_names(self):
+        data = sample_data()
+        data["channels"][0]["display_name"] = "ON"
+        data["channels"][1]["display_name"] = "Yard"
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "site.yaml"
+            site_config.write_site_yaml(data, path)
+            with mock.patch("builtins.input", side_effect=lambda prompt: "-" if "display name" in prompt and "[Yard]" in prompt else ""):
+                site_config.wizard(path)
+            channels = site_config.load_site(path)["channels"]
+            self.assertEqual(channels[0]["display_name"], "ON")
+            self.assertNotIn("display_name", channels[1])
+
+    def test_display_names_must_be_single_line_strings(self):
+        for invalid in [42, False, "Road\nOTHER=value", "nul\x00"]:
+            data = sample_data()
+            data["channels"][0]["display_name"] = invalid
+            with self.subTest(value=invalid), self.assertRaisesRegex(SystemExit, "display_name"):
+                site_config.validate_site(data)
+
     def test_load_site_requires_pyyaml(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             path = Path(temp_dir) / "site.yaml"

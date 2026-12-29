@@ -50,21 +50,12 @@ footer {
   gap: 12px;
 }
 .brand {
-  font-size: 21px;
-  font-weight: 750;
-  letter-spacing: -0.8px;
-  white-space: nowrap;
+  margin: 8px 0;
 }
-.brand svg {
-  margin-right: 11px;
-}
-.brand svg,
-em {
-  color: #58dec8;
-}
-em {
-  font-style: normal;
-  margin-left: 5px;
+.brand img {
+  width: 184px;
+  height: auto;
+  border-radius: 9px;
 }
 nav {
   gap: 30px;
@@ -263,8 +254,39 @@ article {
 }
 #channels {
   margin-top: -8px;
+  align-items: stretch;
+}
+#channels[data-count="1"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 701px) {
+  #channels[data-count="3"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  #channels[data-count="3"] .channel {
+    padding-inline: clamp(12px, 1.2vw, 18px);
+  }
+  #channels[data-count="3"] .stats {
+    gap: 8px;
+    justify-content: space-between;
+  }
+}
+.channel .heading {
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+.channel-name {
+  color: var(--series);
+  font-size: 15px;
+  font-weight: 650;
+}
+.channel .row {
+  margin-top: auto;
 }
 .channel {
+  display: flex;
+  flex-direction: column;
   border-top: 3px solid var(--series);
   padding-top: 17px;
 }
@@ -286,6 +308,7 @@ article {
 }
 .stats {
   display: flex;
+  flex-wrap: wrap;
   gap: 12%;
   margin: 16px 0 9px;
 }
@@ -319,6 +342,7 @@ article {
   margin-left: auto;
 }
 .legend {
+  overflow-wrap: anywhere;
   gap: 14px;
   flex-wrap: wrap;
   margin: 10px 0;
@@ -538,10 +562,10 @@ footer {
     gap: 6px;
   }
   .brand {
-    font-size: 18px;
+    margin: 0;
   }
-  .brand svg {
-    width: 28px;
+  .brand img {
+    width: 148px;
   }
   .group {
     gap: 1px;

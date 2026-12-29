@@ -230,6 +230,7 @@ Channel environment files also support:
 
 | Variable | Purpose |
 | --- | --- |
+| `CHANNEL_DISPLAY_NAME` | Optional dashboard label generated from a channel’s `display_name` in `site.yaml`. |
 | `FREQUENCY_MHZ` | Human-readable channel frequency for reports. |
 | `HEALTH_CHECK_RECENT_SAVE` | Enables or disables recent-save health warnings for that channel. |
 | `MAX_SAVE_AGE_MINUTES` | Recent-save lookback window for that channel. |

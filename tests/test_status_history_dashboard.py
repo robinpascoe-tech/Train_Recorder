@@ -161,7 +161,7 @@ class DashboardTests(unittest.TestCase):
         client = dashboard.app.test_client()
         with mock.patch.object(dashboard, "dashboard_status", return_value=self.status_payload):
             page = client.get("/").get_data(as_text=True)
-        for asset in ("/static/dashboard.css", "/static/dashboard.js"):
+        for asset in ("/static/dashboard.css", "/static/dashboard.js", "/static/railwave-pi-logo.png"):
             self.assertIn(asset, page)
             with client.get(asset) as response:
                 self.assertEqual(response.status_code, 200)

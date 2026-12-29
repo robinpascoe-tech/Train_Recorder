@@ -7,7 +7,10 @@ const statuses = { ok: "Healthy", warn: "Warning", fail: "Failure" };
 const date = (iso) => (iso ? new Date(iso).toLocaleString() : "Unknown");
 const unit = (value, suffix = "") => (value == null ? "Unknown" : value + suffix);
 const flag = (value) => (value == null ? "Unknown" : value ? "Yes" : "No");
-const freq = (c) => (c.frequency_mhz ? c.frequency_mhz + " MHz" : c.name);
+function channelLabel(c) {
+  const frequency = c.frequency_mhz ? c.frequency_mhz + " MHz" : c.name;
+  return c.display_name ? c.display_name + " · " + frequency : frequency;
+}
 let current,
   hours,
   loadingTrends = false;
@@ -79,7 +82,11 @@ function channel(c, i) {
   const name = el("h3", c.frequency_mhz || c.name);
   if (c.frequency_mhz) name.append(el("small", " MHz"));
   const healthy = c.service?.ok && c.pulse_source_exists;
-  head.append(name, el("span", healthy ? "Active" : "Check audio", healthy ? "pill ok" : "pill fail"));
+  const label = c.display_name || "Channel " + String(i + 1).padStart(2, "0");
+  head.append(
+    el("div", label, c.display_name ? "channel-name" : "label"),
+    el("span", healthy ? "Active" : "Check audio", healthy ? "pill ok" : "pill fail"),
+  );
   const stats = el("div", null, "stats");
   const saves = c.recent_recordings?.hourly_saves;
   const count = saves?.some(Number.isFinite) ? saves.reduce((sum, n) => sum + n, 0) : null;
@@ -93,8 +100,8 @@ function channel(c, i) {
   }
   const clip = c.clipping || {};
   node.append(
-    el("div", "Channel " + String(i + 1).padStart(2, "0"), "label"),
     head,
+    name,
     stats,
     row("Clipping", unit(clip.count, " events"), clip.ok == null ? "" : clip.ok ? "ok" : "warn"),
   );
@@ -191,7 +198,7 @@ function activity() {
   });
   const focus = [...$("activity").querySelectorAll(".group")].indexOf(document.activeElement);
   $("activity").replaceChildren(
-    chart(channels.map(freq), points),
+    chart(channels.map(channelLabel), points),
     el("small", "Saves per hour from available journal entries. Restarts can leave gaps."),
   );
   if (focus >= 0) $("activity").querySelectorAll(".group")[focus]?.focus({ preventScroll: true });
@@ -272,7 +279,7 @@ function diagnostics(d, h, s, net) {
       row("Pulse sources", d.pulse.sources.length),
       row("Clipping", clip(d.clipping)),
       ...d.channels.flatMap((c) => [
-        row(freq(c), c.pulse_monitor || "Missing", c.pulse_source_exists ? "ok" : "fail"),
+        row(channelLabel(c), c.pulse_monitor || "Missing", c.pulse_source_exists ? "ok" : "fail"),
         row("Clipping", clip(c.clipping)),
         row(
           "Logged saves · " + unit(c.recent_recordings?.window_minutes, " min"),
@@ -308,6 +315,7 @@ function diagnostics(d, h, s, net) {
 }
 function render(d) {
   current = d;
+  if (hours && !$("trends").hidden) renderTrends();
   const { hardware: h = {}, stream: s = {}, incidents = [] } = d.reliability || {};
   const net = d.network.latest_check,
     pending = d.storage.pending_recordings;
@@ -343,11 +351,12 @@ function render(d) {
       pending.count + " MP3s pending",
     ),
   );
+  $("channels").dataset.count = d.channels.length;
   $("channels").replaceChildren(...d.channels.map(channel));
   if (!d.channels.length) $("channels").append(el("p", "No channels configured."));
   activity();
   $("recordings").replaceChildren(
-    ...d.channels.map((c) => row(freq(c), c.recent_recordings?.latest?.name || "No saves logged")),
+    ...d.channels.map((c) => row(channelLabel(c), c.recent_recordings?.latest?.name || "No saves logged")),
   );
   const hardware = [
     row("CPU temperature", unit(h.temperature_c, " °C")),
@@ -414,7 +423,11 @@ function renderTrends() {
     ["Clipping · samples below thresholds", "clipping_ok", "%"],
   ];
   const names = new Set(rows.flatMap((r) => Object.keys(r.metrics).filter((k) => k.endsWith(".service"))));
-  for (const name of names) metrics.push([name.replace(".service", "") + " · active samples", name, "%"]);
+  for (const name of names) {
+    const channel = current?.channels.find((c) => c.service?.name === name);
+    const title = channel?.display_name ? channelLabel(channel) : name.replace(".service", "");
+    metrics.push([title + " · active samples", name, "%"]);
+  }
   $("charts").replaceChildren(
     ...metrics.map(([title, key, suffix]) => {
       function mean(records) {

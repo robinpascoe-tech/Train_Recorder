@@ -157,6 +157,23 @@ sudo systemctl restart train-recorder-dashboard.service
 
 The dashboard refreshes status every 30 seconds while visible. If a request fails, it labels the last response stale. The refresh button requests status again. Set the optional `DASHBOARD_SITE_NAME` in the dashboard service environment to override the hostname heading. Deploy `Scripts/templates/dashboard.html`, `Scripts/static/dashboard.css` and `Scripts/static/dashboard.js` together with the Python scripts. The page uses local assets and requires no external chart service.
 
+### Channel layout and display names
+
+On desktop, one channel fills the available channel area, two or three share one row, and four form a two-by-two grid. At widths of 700 pixels and below, cards stack vertically.
+
+To label a channel, add `display_name` to its existing entry in `/etc/train-recorder/site.yaml`. Keep the other settings in place. For example, the start of an entry might look like this.
+
+```yaml
+channels:
+  - name: freq160545
+    display_name: "ONR Dispatcher"
+    frequency_mhz: 160.545
+```
+
+The wizard also supports this field. Quote labels in YAML to keep values like `ON` as text. Omit the field or leave it blank to use numbered cards and frequency labels. The display name appears in dashboard data and diagnostics, so keep it public-safe. It leaves service identifiers, audio routing, stream selection and recording filenames unchanged.
+
+Follow the [site configuration workflow](INSTALL.md) to generate, plan, diff and apply, then run doctor. Schedule the apply step for a maintenance window because it restarts recorder services. The dashboard reads the generated channel settings on its next uncached refresh.
+
 ## Dashboard History
 
 The optional dashboard history timer records compact status snapshots for a rolling local view:
