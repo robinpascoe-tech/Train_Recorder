@@ -343,6 +343,19 @@ def render_page() -> str:
       <table id="recordings"></table>
     </section>
     <section style="margin-top:14px">
+      <h2>Broadcastify · last 24 hours</h2>
+      <table id="stream"></table>
+      <small>Estimated from recorder logs. Availability excludes unknown time.</small>
+    </section>
+    <section style="margin-top:14px">
+      <h2>Hardware</h2>
+      <table id="hardware"></table>
+    </section>
+    <section style="margin-top:14px">
+      <h2>Recent incidents and recoveries</h2>
+      <table id="incidents"></table>
+    </section>
+    <section style="margin-top:14px">
       <h2>History</h2>
       <div id="history" class="history"></div>
     </section>
@@ -446,6 +459,7 @@ def render_page() -> str:
         row('Pulse sources', data.pulse.sources.length, data.pulse.sources.length ? 'ok' : 'fail'),
         row('First issue', nonOk.length ? nonOk[0].name : 'none', nonOk.length ? cls(nonOk[0].level) : 'ok')
       ]);
+      renderReliability(data.reliability || {{}});
       renderHistory(data.history || {{}});
       fillTable('recordings', data.channels.map(channel => {{
         const recent = channel.recent_recordings || {{}};
@@ -470,6 +484,42 @@ def render_page() -> str:
         .filter(item => !item.ok)
         .map(item => `<div class="check"><span class="pill ${{item.level}}">${{item.level}}</span><span>${{item.name}}: ${{item.message}}</span></div>`)
         .join('') || '<div class="muted">No warnings or failures</div>';
+    }}
+    function renderReliability({{hardware: h = {{}}, stream: s = {{}}, incidents = []}}) {{
+      const date = value => value ? new Date(value).toLocaleString() : 'unknown';
+      const unit = (v, suffix = '') => v == null ? 'unknown' : v + suffix;
+      const flag = v => v == null ? 'unknown' : v ? 'yes' : 'no';
+      const table = (id, rows) => {{
+        const el = document.getElementById(id);
+        el.replaceChildren();
+        for (const [label, value, warning] of rows) {{
+          const tr = el.insertRow();
+          const th = document.createElement('th');
+          th.textContent = label;
+          tr.appendChild(th);
+          const td = tr.insertCell();
+          td.textContent = value;
+          if (warning) td.className = 'warn';
+        }}
+      }};
+      table('stream', [
+        ['Last observed', unit(s.state) + ' · ' + date(s.as_of), s.state !== 'connected'],
+        ['Last connected', date(s.last_connected)], ['Last loss', date(s.last_loss)],
+        ['Retries', unit(s.retries_24h)], ['Availability', unit(s.availability_pct_observed, '%')],
+        ['Disconnected', unit(s.downtime_s_24h, ' s')], ['Unknown', unit(s.unknown_s_24h, ' s')]
+      ]);
+      table('hardware', [
+        ['Board', unit(h.model) + ' · ' + unit(h.revision)], ['Boot', date(h.boot_time)],
+        ['Temperature', unit(h.temperature_c, ' °C')], ['Wi-Fi', unit(h.signal_dbm, ' dBm')],
+        ['RAM used', unit(h.mem_used_mib) + ' / ' + unit(h.mem_total_mib, ' MiB')],
+        ['Swap used', unit(h.swap_used_mib) + ' / ' + unit(h.swap_total_mib, ' MiB')],
+        ['Undervoltage · now / since boot', flag(h.undervoltage) + ' / ' + flag(h.undervoltage_since_boot), h.undervoltage_since_boot],
+        ['Throttled · now / since boot', flag(h.throttled) + ' / ' + flag(h.throttled_since_boot), h.throttled_since_boot],
+        ['Watchdog · configured / actual', unit(h.watchdog_config) + ' / ' + unit(h.watchdog_timeout_s, ' s') + ' · ' + unit(h.watchdog_state)],
+        ['Watchdog boot status', unit(h.watchdog_bootstatus)],
+        ['Storage errors / USB events · 24h', unit(h.storage_errors_24h) + ' / ' + unit(h.usb_events_24h)]
+      ]);
+      table('incidents', incidents.length ? incidents.map(i => [date(i.time), i.event]) : [['History', 'No events recorded']]);
     }}
     function renderHistory(history) {{
       const summary = history.summary || {{}};

@@ -60,3 +60,28 @@ Future ideas:
 - Add a bootstrap/provisioning checklist or script for fresh Pi setup in WSL-backed development environments so new recorder builds are more repeatable.
 - Add optional runtime-only cleanup guidance for removing build dependencies after RTLSDR-Airband is built.
 - Add more hardware examples from other locations and antenna/SDR combinations.
+
+## Proposed development sequence after v1.4.0
+
+Keep the proven RTLSDR-Airband, PulseAudio, SOX, RAM disk and rclone pipeline, historical MP3 paths and names, and current gain and squelch settings. Leave native recording experimental. Preserve deployed train-recorder identifiers and a read-only dashboard.
+
+### v1.5.0 — Unattended reliability
+
+1. Separate gateway ICMP warnings, DNS retries and isolated dashboard or OneDrive failures from confirmed network loss. Recover missing Wi-Fi or IP connectivity gradually with cooldowns and verification. Keep reboots opt-in and latched.
+2. Keep a bounded incident timeline across boots with network loss, remedies, service failures, USB/SDR trouble, sync failures, stream interruptions, power and restart evidence. Minimize SD writes and exclude secrets.
+3. Show model, revision, temperature, current and since-boot throttling and undervoltage, signal, RAM, swap, disk and USB errors, watchdog configuration and boot evidence in doctor, diagnostics and dashboard.
+4. Track Broadcastify separately from process health using connection and loss messages, reconnect attempts, latest timestamps and estimated 24-hour downtime and availability with explicit gaps.
+5. Surface incidents on the dashboard. Validate watchdog configuration without deliberately interrupting production. Soak-test on site and reserve destructive restart-limit and watchdog tests for accessible test hardware.
+6. Prioritize independent offline detection next. A frozen host cannot send its own alert. Select an external observer and notification channel with the operator before enabling outbound reporting.
+
+### v1.6.0 — Operator dashboard
+
+Expand the mobile-friendly summary with site, uptime, SDR, stream, sync, Wi-Fi, recorder and watchdog health. Add per-channel counts, last transmission and airtime, activity charts, service availability, signal, temperature, upload backlog and recovery trends over 24 hours, 7 and 30 days. Show installed versions and configuration drift. Keep access private and document authenticated proxy options.
+
+### v1.7.0 — Recording analytics
+
+Capture metadata before rclone moves files. Evaluate a small SQLite store with batched writes and configurable retention for channel, time, duration, bytes, peak and RMS levels, clipping and upload outcome. Compare hourly and daily traffic, busiest periods, airtime, utilization and audio quality. Flag short bursts, stuck squelch, unusually quiet or clipped audio, activity changes and prolonged silence for operator review. Leave tuning manual.
+
+### v1.8.0 — Multiple sites and replacement
+
+Aggregate private read-only JSON endpoints into a site list with recorder, stream, sync and last transmission. Integrate independent outage alerts (email, push or existing monitoring). Add backup, export, restore and verify commands with sanitized portable exports, protected secret-bearing backups, dependency inventory, site comparisons and a board replacement checklist with post-restore checks.

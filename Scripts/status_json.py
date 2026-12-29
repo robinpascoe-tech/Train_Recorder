@@ -16,6 +16,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import reliability
+
 sys.dont_write_bytecode = True
 
 
@@ -509,6 +511,13 @@ def collect_status() -> dict[str, Any]:
         (f"{clipping['count']} warnings, max {clipping['max_samples']} samples (warn at {clipping_warn_count}+ warnings or {clipping_warn_max_samples}+ samples)"),
     )
 
+    evidence = reliability.report()
+    hardware = evidence["hardware"]
+    for name in ("undervoltage_since_boot", "throttled_since_boot", "storage_errors_24h", "usb_events_24h"):
+        if hardware[name]:
+            add_check(checks, name, "warn", False, f"{name}: {hardware[name]}")
+    if evidence["stream"]["state"] == "disconnected":
+        add_check(checks, "Broadcastify", "warn", False, "Last observed stream state disconnected")
     failures = [item for item in checks if not item["ok"] and item["level"] == "fail"]
     warnings = [item for item in checks if not item["ok"] and item["level"] == "warn"]
     overall = "fail" if failures else "warn" if warnings else "ok"
@@ -517,6 +526,7 @@ def collect_status() -> dict[str, Any]:
     dashboard_service = service_status("train-recorder-dashboard.service")
 
     return {
+        "reliability": evidence,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "host": platform.node(),
         "network": {

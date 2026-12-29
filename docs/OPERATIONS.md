@@ -204,7 +204,15 @@ sudo /opt/train-recorder/Scripts/wifi_check.py --remedy
 
 Set `WIFI_CHECK_REMEDY=true` in `/etc/train-recorder/common.env` if you want the timer to run in remedy mode instead of check-only mode.
 
-Use remedy mode cautiously. It attempts conservative local recovery actions first. Reboot is disabled by default. If you explicitly set `WIFI_CHECK_ALLOW_REBOOT=true`, remedy mode may request one reboot after `WIFI_CHECK_REBOOT_FAILURE_THRESHOLD` consecutive failures affecting core connectivity checks (`ip-address`, `gateway`, or `dns`). It then latches that reboot attempt until a successful later check clears the latch, which avoids reboot loops during a persistent outage such as an unplugged router.
+An isolated gateway ping timeout is a warning. A configured, reachable rclone remote rules out recovery. Otherwise a missing IP or default route or a failed gateway ping together with failed DNS after retry can trigger recovery. Dashboard, DNS or remote failures alone never reset Wi-Fi. Each eligible run tries one step, starting with reconnect and escalating to a device connection via NetworkManager or a fallback on the Pi's wlan0. A fresh probe follows each action. There is a ten-minute cooldown. Read-only diagnostics using --no-write-state never take actions.
+
+Reboot remains disabled by default. With WIFI_CHECK_ALLOW_REBOOT=true, both recovery stages and the cooldown must pass, and WIFI_CHECK_REBOOT_FAILURE_THRESHOLD consecutive confirmed losses must be reached. A persisted latch blocks further reboots until a successful check. Keep reboot disabled during initial soak testing.
+
+### Incident evidence and stream estimates
+
+Enable train-recorder-status-history.timer to sample the current boot's journal every five minutes. The timer atomically replaces /var/lib/train-recorder/incidents.json with up to 512 fixed-label events and collection state. The dashboard and doctor show hardware and stream evidence. Diagnostics include the event file. A boot marker records a restart, but cannot identify its cause. Power loss can erase unsampled events. A watchdog boot status of zero does not rule out a reset.
+
+For a single stream, connection and loss messages estimate availability over the observed part of the 24 hours ending at the sample time. They cannot confirm listener audio. Missing evidence before the first connection state, reboot gaps, journal truncation and collection gaps over 15 minutes introduce unknown time. A stale sample shows an unknown current state. Counts cover retained events only. Unavailable hardware probes display unknown. The dashboard shows the latest 20 incidents in browser local time. Doctor timestamps use UTC.
 
 ## Diagnostics Bundle
 

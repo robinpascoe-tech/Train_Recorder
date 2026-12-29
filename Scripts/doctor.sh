@@ -454,6 +454,7 @@ else
 fi
 
 echo
+python3 "$(dirname "$0")/reliability.py" || warn "Hardware and incident summary unavailable"
 printf 'Doctor summary: %s failure(s), %s warning(s)\n' "$failures" "$warnings"
 if ((failures > 0)); then
   exit 1

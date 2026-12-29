@@ -10,6 +10,7 @@ import platform
 import pwd
 import shutil
 import subprocess
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -312,63 +313,89 @@ def trigger_reboot() -> dict[str, Any]:
     }
 
 
-def remedy_actions() -> list[dict[str, Any]]:
-    actions: list[dict[str, Any]] = []
+def remedy_actions(stage: int) -> list[dict[str, Any]]:
+    # One step per eligible run. Never tear down a working connection
+    # immediately after requesting a reconnect.
+    command = ["wpa_cli", "reconnect"]
+    if stage or not command_exists("wpa_cli"):
+        if service_is_active("NetworkManager.service"):
+            command = ["nmcli", "device", "connect", "wlan0"]
+        elif service_is_active("dhcpcd.service"):
+            command = ["dhcpcd", "-n", "wlan0"]
+        elif service_is_active("wpa_supplicant.service"):
+            command = ["systemctl", "restart", "wpa_supplicant.service"]
+        else:
+            return []
+    result = run_cmd(command, timeout=20)
+    return [{"action": " ".join(command), "ok": result["ok"] and result["stdout"] != "FAIL", "output": result["stdout"] or result["stderr"]}]
 
-    wpa_cli = command_path("wpa_cli")
-    if wpa_cli:
-        result = run_cmd([wpa_cli, "reconnect"], timeout=15)
-        actions.append({"action": "wpa_cli reconnect", "ok": result["ok"], "output": result["stdout"] or result["stderr"]})
 
-    nmcli = command_path("nmcli")
-    if nmcli and service_is_active("NetworkManager.service"):
-        result = run_cmd([nmcli, "networking", "connectivity", "check"], timeout=20)
-        actions.append({"action": "nmcli connectivity check", "ok": result["ok"], "output": result["stdout"] or result["stderr"]})
-        if not result["ok"]:
-            retry = run_cmd([nmcli, "radio", "wifi", "on"], timeout=15)
-            actions.append({"action": "nmcli radio wifi on", "ok": retry["ok"], "output": retry["stdout"] or retry["stderr"]})
+def probe(env):
+    gateway = default_gateway()
+    wifi = wifi_status()
+    addresses = ip_addresses()
+    dns = check_dns()
+    if not dns["ok"]:
+        dns = check_dns()
+    checks = [
+        check_result("ip-address", bool(addresses), "at least one IP address assigned", {"ip_addresses": addresses}),
+        check_gateway(gateway),
+        dns,
+        check_rclone(env),
+        check_dashboard(),
+    ]
+    return gateway, wifi, addresses, checks
 
-    for service in ("dhcpcd.service", "wpa_supplicant.service"):
-        if service_is_active(service):
-            result = run_cmd(["systemctl", "restart", service], timeout=30)
-            actions.append({"action": f"restart {service}", "ok": result["ok"], "output": result["stdout"] or result["stderr"]})
-            break
 
-    if not actions:
-        actions.append({"action": "none", "ok": False, "output": "no supported Wi-Fi remedy tool or service found"})
-    return actions
+def confirmed_loss(checks):
+    by_name = {item["name"]: item for item in checks}
+    remote = by_name["rclone"]
+    if remote["ok"] and remote.get("details", {}).get("configured"):
+        return False
+    missing_route = by_name["gateway"]["message"] == "no default gateway"
+    return not by_name["ip-address"]["ok"] or missing_route or (not by_name["gateway"]["ok"] and not by_name["dns"]["ok"])
 
 
 def collect(remedy: bool = False) -> dict[str, Any]:
     env = runtime_env()
     previous_state = load_state()
     generated_at = datetime.now(timezone.utc).isoformat()
-    gateway = default_gateway()
-    wifi = wifi_status()
-    checks = [
-        check_result("ip-address", bool(ip_addresses()), "at least one IP address assigned", {"ip_addresses": ip_addresses()}),
-        check_gateway(gateway),
-        check_dns(),
-        check_rclone(env),
-        check_dashboard(),
-    ]
-    failures = [item for item in checks if not item["ok"]]
-    consecutive_failure_count = consecutive_failures(previous_state, failures)
-    actions: list[dict[str, Any]] = []
-    policy = reboot_policy(env, previous_state, failures, consecutive_failure_count)
-    if remedy and failures:
-        actions = remedy_actions()
-        if policy["allowed"]:
-            actions.append(
-                {
-                    "action": "reboot gate",
-                    "ok": policy["requested"],
-                    "output": policy["reason"],
-                }
-            )
+    gateway, wifi, addresses, checks = probe(env)
+    previous = previous_state.get("remedy", {})
+    now = int(time.time())
+    last_action = int_value(previous.get("last_action_epoch"), 0)
+    stage = int_value(previous.get("stage"), 0)
+    actions = []
+    eligible = not last_action or not 0 <= now - last_action < 600
+    lost = confirmed_loss(checks)
+    initial_failure = failure_snapshot(checks, generated_at)
+    recovery_step = remedy and lost and eligible and stage < 2
+    if recovery_step:
+        actions = remedy_actions(stage)
+        last_action = now
+        stage += 1
+        if actions:
+            time.sleep(3)
+            gateway, wifi, addresses, checks = probe(env)
+            lost = confirmed_loss(checks)
 
-    overall = "fail" if failures else "ok"
-    last_failure = failure_snapshot(checks, generated_at) or previous_state.get("last_failure")
+    failures = [item for item in checks if not item["ok"]]
+    warning = bool(gateway) and [item["name"] for item in failures] == ["gateway"]
+    overall = "warn" if warning else "fail" if failures else "ok"
+    consecutive_failure_count = consecutive_failures(previous_state, failures if not warning else [])
+    loss_count = int_value(previous.get("loss_count"), 0) + 1 if lost else 0
+    policy = reboot_policy(env, previous_state, failures if lost else [], loss_count)
+    if not (remedy and lost and eligible and not recovery_step):
+        policy["requested"] = False
+        policy["reboot_latched_until_success"] = bool(previous.get("reboot_latched_until_success")) and bool(failures)
+        if not remedy or not lost or loss_count >= policy["threshold"]:
+            policy["reason"] = "check only, connectivity available or recovery in progress"
+    if remedy and lost and policy["allowed"]:
+        actions.append({"action": "reboot gate", "ok": policy["requested"], "output": policy["reason"]})
+    if remedy and stage >= 2 and eligible and not recovery_step and (not policy["allowed"] or policy["reboot_latched_until_success"]):
+        stage = 0
+
+    last_failure = failure_snapshot(checks, generated_at) or initial_failure or previous_state.get("last_failure")
     return {
         "generated_at": generated_at,
         "host": platform.node(),
@@ -376,7 +403,7 @@ def collect(remedy: bool = False) -> dict[str, Any]:
         "remedy_requested": remedy,
         "network": {
             "hostname": platform.node(),
-            "ip_addresses": ip_addresses(),
+            "ip_addresses": addresses,
             "default_gateway": gateway,
             "wifi_ssid": wifi["ssid"],
             "wifi_ssid_source": wifi["source"],
@@ -392,6 +419,9 @@ def collect(remedy: bool = False) -> dict[str, Any]:
         "actions": actions,
         "remedy": {
             "requested": remedy,
+            "last_action_epoch": last_action,
+            "stage": stage if lost else 0,
+            "loss_count": loss_count,
             "reboot_allowed": policy["allowed"],
             "reboot_requested": policy["requested"],
             "reboot_latched_until_success": policy["reboot_latched_until_success"],
@@ -419,12 +449,12 @@ def main() -> int:
     parser.add_argument("--no-write-state", action="store_true", help="do not write the state file")
     args = parser.parse_args()
 
-    remedy = args.remedy or bool_env("WIFI_CHECK_REMEDY", False)
+    remedy = not args.no_write_state and (args.remedy or bool_env("WIFI_CHECK_REMEDY", False))
     data = collect(remedy=remedy)
     if not args.no_write_state:
         write_state(data)
 
-    if data["remedy"]["reboot_requested"]:
+    if remedy and data["remedy"]["reboot_requested"] and not data.get("state_error"):
         reboot_action = trigger_reboot()
         data["actions"].append(reboot_action)
         data["summary"]["actions"] = len(data["actions"])

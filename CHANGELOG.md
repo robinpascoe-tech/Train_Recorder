@@ -6,6 +6,11 @@ This project follows a practical release process. Changes before the first publi
 
 ## Unreleased
 
+### Added
+
+- Bounded incident history across boots, Pi hardware and watchdog reporting, and estimated stream connectivity and coverage in doctor, diagnostics and the dashboard.
+- Staged Wi-Fi recovery with retries, verification, cooldowns and separate confirmed loss counting. Isolated gateway ping failures now warn. Application failures alone cannot reset Wi-Fi. Read-only checks cannot request a reboot.
+
 ### Changed
 
 - RailWave Pi branding is now reflected across the README, dashboard header, and user-facing documentation while keeping deployed `train-recorder` paths and unit names for compatibility.

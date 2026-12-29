@@ -174,7 +174,8 @@ class WifiCheckTests(unittest.TestCase):
         self.assertEqual(payload["last_failure"], previous["last_failure"])
         self.assertEqual(payload["summary"]["actions"], 0)
 
-    def test_collect_runs_remedy_when_failures_present(self):
+    @mock.patch.object(wifi_check.time, "sleep", return_value=None)
+    def test_collect_runs_remedy_when_failures_present(self, sleep):
         failure = {"name": "gateway", "ok": False, "message": "no default gateway", "details": {}}
 
         with (
@@ -239,6 +240,53 @@ class WifiCheckTests(unittest.TestCase):
         self.assertEqual(payload["actions"][0]["action"], "wpa_cli reconnect")
         self.assertEqual(payload["actions"][1]["action"], "reboot gate")
         self.assertIn("waiting for 3 consecutive failed checks", payload["actions"][1]["output"])
+
+    def simulated(self, failures, previous=None, remedy=True, recovered=False):
+        def probe(failed):
+            checks = [wifi_check.check_result(name, name not in failed, name, {"configured": True}) for name in ("ip-address", "gateway", "dns", "rclone", "dashboard")]
+            return "192.168.3.2", {"ssid": "", "source": "", "connected": True}, ["192.168.3.189"], checks
+
+        with (
+            mock.patch.object(wifi_check, "probe", side_effect=[probe(failures), probe([] if recovered else failures)]),
+            mock.patch.object(wifi_check, "load_state", return_value=previous or {}),
+            mock.patch.object(wifi_check, "runtime_env", return_value={"WIFI_CHECK_ALLOW_REBOOT": "true"}),
+            mock.patch.object(wifi_check, "remedy_actions", return_value=[{"action": "reconnect"}]) as actions,
+            mock.patch.object(wifi_check.time, "sleep"),
+        ):
+            data = wifi_check.collect(remedy)
+        return data, actions.call_count
+
+    def test_isolated_failures_do_not_reset_wifi(self):
+        for failure in ["dashboard", "rclone", "dns", "gateway"]:
+            data, count = self.simulated([failure])
+            self.assertEqual(count, 0)
+            self.assertFalse(data["remedy"]["reboot_requested"])
+            self.assertEqual(data["overall"], "warn" if failure == "gateway" else "fail")
+
+    def test_confirmed_loss_and_recheck(self):
+        loss = ["gateway", "dns", "rclone"]
+        data, count = self.simulated(loss, recovered=True)
+        self.assertEqual(count, 1)
+        self.assertEqual(data["overall"], "ok")
+        self.assertEqual(data["remedy"]["loss_count"], 0)
+        self.assertTrue(data["last_failure"])
+
+    def test_cooldown_and_reboot_gate(self):
+        loss = ["gateway", "dns", "rclone"]
+        first, _ = self.simulated(loss)
+        second, count = self.simulated(loss, first)
+        self.assertEqual(count, 0)
+        second["remedy"]["last_action_epoch"] = 0
+        third, count = self.simulated(loss, second)
+        self.assertEqual(count, 1)
+        self.assertFalse(third["remedy"]["reboot_requested"])
+        third["remedy"]["last_action_epoch"] = 0
+        dry, _ = self.simulated(loss, third, remedy=False)
+        self.assertFalse(dry["remedy"]["reboot_requested"])
+        reboot, _ = self.simulated(loss, third)
+        self.assertTrue(reboot["remedy"]["reboot_requested"])
+        again, _ = self.simulated(loss, reboot)
+        self.assertFalse(again["remedy"]["reboot_requested"])
 
 
 if __name__ == "__main__":

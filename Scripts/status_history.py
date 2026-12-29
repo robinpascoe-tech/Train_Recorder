@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+import reliability
 import status_json
 
 
@@ -124,6 +125,7 @@ def summarize(snapshots: list[dict[str, Any]]) -> dict[str, Any]:
 
 def append_snapshot(retention_hours: int = DEFAULT_RETENTION_HOURS) -> dict[str, Any]:
     snapshots = prune_history(load_history(), retention_hours)
+    reliability.update()
     snapshots.append(compact_snapshot(status_json.collect_status()))
     snapshots = prune_history(snapshots, retention_hours)
     write_history(snapshots, retention_hours=retention_hours)
