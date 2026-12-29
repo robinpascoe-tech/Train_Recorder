@@ -28,6 +28,9 @@ def parse_time(value: str) -> datetime | None:
 
 
 def compact_snapshot(status: dict[str, Any]) -> dict[str, Any]:
+    hardware = status.get("reliability", {}).get("hardware", {})
+    services = list(status.get("services", []))
+    services.extend(c["service"] for c in status.get("channels", []) if "service" in c)
     latest_network = status.get("network", {}).get("latest_check", {})
     checks = [item for item in status.get("checks", []) if isinstance(item, dict)]
     operational_issues = [item for item in checks if not item.get("ok") and item.get("name") != "SOX clipping"]
@@ -36,6 +39,9 @@ def compact_snapshot(status: dict[str, Any]) -> dict[str, Any]:
     operational_overall = "fail" if operational_failures else "warn" if operational_warnings else "ok"
     return {
         "generated_at": status.get("generated_at"),
+        "signal_dbm": hardware.get("signal_dbm"),
+        "temperature_c": hardware.get("temperature_c"),
+        "services_ok": {service["name"]: service["ok"] for service in services},
         "overall": status.get("overall"),
         "operational_overall": operational_overall,
         "operational_failures": operational_failures,
@@ -123,12 +129,56 @@ def summarize(snapshots: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+HOURLY_FILE = STATE_DIR / "hourly-history.json"
+
+
+def aggregate_hours(snapshots):
+    """Keep sums and sample counts so multi-hour means weight observations equally."""
+    hours = {}
+    for snap in snapshots:
+        at = parse_time(snap.get("generated_at", ""))
+        if not at:
+            continue
+        hour = int(at.timestamp()) // 3600 * 3600
+        row = hours.setdefault(hour, {"epoch": hour, "samples": 0, "metrics": {}})
+        row["samples"] += 1
+        values = {key: snap.get(key) for key in ("temperature_c", "signal_dbm", "pending_recordings")}
+        if snap.get("wifi_check_overall") in ("ok", "warn", "fail"):
+            values["network_ok"] = snap["wifi_check_overall"] == "ok"
+        values["clipping_ok"] = snap.get("clipping_ok")
+        values.update(snap.get("services_ok", {}))
+        for key, value in values.items():
+            if value is None:
+                continue
+            pair = row["metrics"].setdefault(key, [0, 0])
+            pair[0] += value
+            pair[1] += 1
+    return hours
+
+
+def trend_hours(snapshots, persist=False):
+    # Archive completed hours once. Never rewrite an old hour with just
+    # the tail still present in the rolling snapshot file.
+    now = int(datetime.now(timezone.utc).timestamp()) // 3600 * 3600
+    saved = load_history(HOURLY_FILE)
+    hours = {row["epoch"]: row for row in saved if now - 720 * 3600 < row.get("epoch", 0) < now}
+    recent = aggregate_hours(snapshots)
+    for hour, row in recent.items():
+        if now - 720 * 3600 < hour < now:
+            hours.setdefault(hour, row)
+    complete = [hours[key] for key in sorted(hours)]
+    if persist and complete != saved:
+        write_history(complete, HOURLY_FILE, retention_hours=720)
+    return complete + ([recent[now]] if now in recent else [])
+
+
 def append_snapshot(retention_hours: int = DEFAULT_RETENTION_HOURS) -> dict[str, Any]:
     snapshots = prune_history(load_history(), retention_hours)
     reliability.update()
     snapshots.append(compact_snapshot(status_json.collect_status()))
     snapshots = prune_history(snapshots, retention_hours)
     write_history(snapshots, retention_hours=retention_hours)
+    trend_hours(snapshots, persist=True)
     return {"path": str(HISTORY_FILE), "summary": summarize(snapshots)}
 
 

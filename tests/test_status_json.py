@@ -21,6 +21,16 @@ class StatusJsonTests(unittest.TestCase):
         self.assertEqual(summary["total_bytes"], 100)
         self.assertEqual(summary["latest"]["name"], "20260618_120000_160.545.mp3")
 
+    def test_hourly_counts_exclude_old_and_duplicate_events(self):
+        end = 100000
+        lines = [f"{stamp} host unit: Saved /tmp/{stamp}.mp3 (80 bytes)" for stamp in [1, end - 86400, end - 3600, end - 3600, end - 1]]
+        with mock.patch.object(status_json, "journal_lines", return_value=lines):
+            data = status_json.recent_recordings([], 10080, "", end)
+            short = status_json.recent_recordings([], 60, "", end)
+        self.assertEqual(data["count"], 4)
+        self.assertEqual(data["hourly_saves"], [1] + [0] * 22 + [2])
+        self.assertEqual(short["hourly_saves"], [None] * 23 + [2])
+
     def test_clipping_summary_tracks_max_samples_and_thresholds(self):
         lines = [
             "Jun 18 10:00:00 recorder sox[1]: balancing clipped 8 samples",

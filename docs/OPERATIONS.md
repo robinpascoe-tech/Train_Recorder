@@ -147,6 +147,16 @@ The dashboard includes host, IP, Wi-Fi SSID, service, timer, storage, sync, late
 sudo systemctl restart train-recorder-dashboard.service
 ```
 
+### v1.6.0 dashboard preview
+
+[Desktop overview](assets/dashboard-overview.png) · [Mobile overview](assets/dashboard-mobile.png). Both use simulated data.
+
+- **Overview** shows the recorder, channel activity, stream, network, sync and recent incidents. Choose 6, 12 or 24 hours of recording activity. Hover, tap or focus a bar group for the logged saves in that hour. Each save represents one completed file. Log rotation, restarts and short journal lookbacks can reduce counts. A zero means no saves were found in the available entries. The journal does not report airtime.
+- **Trends** shows 24 hours, 7 days or 30 days of temperature, signal, pending uploads, network health, clipping and service activity. The display gives each available observation equal weight. An active service sample indicates that systemd reported the service active at collection time. Missing hours cannot establish uptime. Groups without samples are shaded.
+- **Diagnostics** shows recent job times, stream coverage, network recovery state, storage, watchdog data, software versions and checks. The channel comparison checks configured names, monitor presence and disabled units. Use `site_config.sh diff` to compare the generated configuration with deployed files.
+
+The dashboard refreshes status every 30 seconds while visible. If a request fails, it labels the last response stale. The refresh button requests status again. Set the optional `DASHBOARD_SITE_NAME` in the dashboard service environment to override the hostname heading. Deploy `Scripts/templates/dashboard.html`, `Scripts/static/dashboard.css` and `Scripts/static/dashboard.js` together with the Python scripts. The page uses local assets and requires no external chart service.
+
 ## Dashboard History
 
 The optional dashboard history timer records compact status snapshots for a rolling local view:
@@ -166,6 +176,8 @@ The dashboard reads this file to show sample freshness, operational warning tren
 ```text
 STATUS_HISTORY_RETENTION_HOURS=24
 ```
+
+The v1.6.0 history timer also saves completed hours to `/var/lib/train-recorder/hourly-history.json`. This archive retains up to 720 hourly groups separately from snapshot retention. The read-only `/api/trends` endpoint combines saved groups with recent samples, including the current partial hour. The dashboard loads these groups when you open Trends and refreshes them every five minutes while visible. Existing snapshots can supply backlog and check history. Hardware and service series start with the first updated collector run.
 
 Inspect the history directly:
 

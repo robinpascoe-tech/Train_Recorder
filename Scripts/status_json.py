@@ -274,7 +274,7 @@ def last_journal_event(units: list[str], minutes: int, pattern: str) -> dict[str
     }
 
 
-def recent_recordings(units: list[str], minutes: int, output_suffix: str) -> dict[str, Any]:
+def recent_recordings(units: list[str], minutes: int, output_suffix: str, end_epoch: int | None = None) -> dict[str, Any]:
     events: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
     for line in journal_lines(units, minutes):
@@ -303,7 +303,17 @@ def recent_recordings(units: list[str], minutes: int, output_suffix: str) -> dic
         )
     events.sort(key=lambda item: item["epoch"])
     latest = events[-1] if events else None
+    # One shared end time keeps bins aligned across sequential journal queries.
+    end = end_epoch if end_epoch is not None else int(time.time()) + 1
+    counts = [0] * 24
+    for event in events:
+        index = int((event["epoch"] - (end - 86400)) // 3600)
+        if 0 <= index < len(counts):
+            counts[index] += 1
+    # A deliberately short journal lookback cannot describe earlier bins.
     return {
+        "hourly_saves": [count if (24 - i) * 60 <= minutes else None for i, count in enumerate(counts)],
+        "hourly_end_epoch": end,
         "count": len(events),
         "total_bytes": sum(int(item["bytes"]) for item in events),
         "latest": latest,
@@ -415,6 +425,7 @@ def collect_status() -> dict[str, Any]:
 
     channel_statuses: list[dict[str, Any]] = []
     all_journal_units = ["rtl_airband.service", "train-recorder-sync.service", "train-recorder-cleanup.service"]
+    activity_end = int(time.time()) + 1
     for channel in channels:
         channel_env = read_env_file(CONFIG_DIR / f"{channel}.env")
         service = f"vox@{channel}.service"
@@ -425,13 +436,14 @@ def collect_status() -> dict[str, Any]:
         channel_item = {
             "name": channel,
             "env_file": str(CONFIG_DIR / f"{channel}.env"),
+            "configured_name": channel_env.get("CHANNEL_NAME"),
             "frequency_mhz": channel_env.get("FREQUENCY_MHZ", ""),
             "service": service_status(service),
             "pulse_monitor": monitor,
             "pulse_source_exists": monitor in source_names if monitor else False,
             "output_suffix": output_suffix,
             "last_save": last_save,
-            "recent_recordings": recent_recordings(journal_units, journal_window, output_suffix),
+            "recent_recordings": recent_recordings(journal_units, journal_window, output_suffix, activity_end),
             "clipping": clipping_summary(journal_units, clipping_window, clipping_warn_count, clipping_warn_max_samples),
         }
         channel_statuses.append(channel_item)

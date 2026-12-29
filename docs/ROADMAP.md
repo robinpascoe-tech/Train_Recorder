@@ -77,7 +77,9 @@ Independent offline alerts remain a follow-up. A frozen recorder cannot report i
 
 ### v1.6.0 — Operator dashboard
 
-Expand the mobile-friendly summary with site, uptime, SDR, stream, sync, Wi-Fi, recorder and watchdog health. Add per-channel counts, last transmission and airtime, activity charts, service availability, signal, temperature, upload backlog and recovery trends over 24 hours, 7 and 30 days. Show installed versions and configuration drift. Keep access private and document authenticated proxy options.
+In development on `develop/v1.6.0`. The [dashboard preview](OPERATIONS.md#v160-dashboard-preview) separates the mobile overview, historical charts and detailed checks. It includes hourly save counts, sampled service activity, hardware and network trends, installed software versions and basic channel configuration checks.
+
+Before release, validate on a test Pi with real journal gaps and a growing archive. Airtime needs duration metadata from the recording analytics work. Full desired-state comparison remains available through `site_config.sh diff`. Keep access private and document authenticated proxy options.
 
 ### v1.7.0 — Recording analytics
 
