@@ -4,6 +4,8 @@
 #   sudo /opt/train-recorder/Scripts/site_config.sh wizard
 site:
   name: Ontario Northland Railway - New Liskeard
+  location: "New Liskeard, Ontario"
+  description: "Railway radio monitor"
   output_root: /home/pi/Recordings
   temp_dir: /mnt/ramdisk
   pulse_server: unix:/run/pulse/native

@@ -39,8 +39,8 @@ def read_env_file(path: Path) -> dict[str, str]:
         key, value = line.split("=", 1)
         key = key.strip()
         value = value.strip()
-        if key == "CHANNEL_DISPLAY_NAME" and len(value) >= 2 and value[0] == value[-1] == '"':
-            # Undo only the quoting used by generate_channel_env, without expansion.
+        if key in {"CHANNEL_DISPLAY_NAME", "SITE_NAME", "SITE_LOCATION", "SITE_DESCRIPTION"} and len(value) >= 2 and value[0] == value[-1] == '"':
+            # Undo only the quoting used by display_env_line, without expansion.
             value = re.sub(r'\\([\\$"`])', r"\1", value[1:-1])
         else:
             value = value.strip('"').strip("'")
@@ -521,12 +521,15 @@ def collect_status(*, dashboard=False, recordings=None) -> dict[str, Any]:
     checks: list[dict[str, Any]] = []
     for item in core_services:
         add_check(checks, item["name"], "fail", bool(item["ok"]), f"{item['name']} active={item['active']}")
+    dashboard_service = states["train-recorder-dashboard.service"]
+    if dashboard_service["enabled"] == "enabled" and not dashboard_service["ok"]:
+        add_check(checks, "Dashboard service", "warn", False, "Enabled dashboard is inactive")
     if journal is None:
         add_check(checks, "Journal", "warn", False, "Recorder journal unavailable")
     for item in timers:
         if item["name"] in optional and item["enabled"] != "enabled":
             continue
-        required = timer_requirements.get(item["name"], True)
+        required = timer_requirements.get(item["name"], False)
         add_check(
             checks,
             item["name"],
@@ -605,12 +608,12 @@ def collect_status(*, dashboard=False, recordings=None) -> dict[str, Any]:
     overall = "fail" if failures else "warn" if warnings else "ok"
 
     wifi = wifi_status()
-    dashboard_service = states["train-recorder-dashboard.service"]
 
     return {
         "reliability": evidence,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "host": platform.node(),
+        "identity": {field: env.get("SITE_" + field.upper(), "") for field in ("name", "location", "description")},
         "network": {
             "hostname": platform.node(),
             "ip_addresses": ip_addresses(),
@@ -625,7 +628,7 @@ def collect_status(*, dashboard=False, recordings=None) -> dict[str, Any]:
             "uptime_seconds": uptime_seconds(),
             "dashboard": {
                 "service": dashboard_service,
-                "flask_available": python_module_available("flask"),
+                "flask_available": dashboard or python_module_available("flask"),
                 "api_path": "/api/status",
             },
         },

@@ -67,6 +67,28 @@ def sample_data(*, remote="onedrive:ONR/test", channels=None, output_root="/tmp/
 
 
 class ValidateSiteTests(unittest.TestCase):
+    def test_site_identity_is_safe_and_independent_of_feed_metadata(self):
+        status = load_script_module("Scripts/status_json.py", "site_status")
+        data = sample_data()
+        data["site"].update(name="ON", location="North Bay, ON", description='Dispatch "$HOME" & Yard')
+        data["broadcastify"]["description"] = "private feed description"
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "site.yaml"
+            site_config.write_site_yaml(data, path)
+            with mock.patch("builtins.input", return_value=""):
+                site_config.wizard(path)
+            loaded = site_config.load_site(path)
+            common = Path(folder) / "common.env"
+            common.write_text(site_config.generate_common_env(loaded))
+            parsed = status.read_env_file(common)
+            for field in site_config.SITE_FIELDS:
+                self.assertEqual(parsed["SITE_" + field.upper()], data["site"][field])
+            self.assertNotIn("private feed description", common.read_text())
+            self.assertEqual(subprocess.check_output(["bash", "-c", 'source "$1"; printf "%s" "$SITE_DESCRIPTION"', "test", str(common)], text=True), data["site"]["description"])
+        data["site"]["location"] = "bad\nLINE=1"
+        with self.assertRaisesRegex(SystemExit, "site.location"):
+            site_config.validate_site(data)
+
     def test_display_name_round_trip_and_shell_quoting(self):
         status = load_script_module("Scripts/status_json.py", "label_status")
         data = sample_data()

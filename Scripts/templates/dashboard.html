@@ -11,7 +11,12 @@
     <header>
       <div class="wrap bar">
         <a class="brand" href="#overview" aria-label="RailWave Pi overview">
-          <img src="/static/railwave-pi-logo.png" width="1448" height="665" alt="RailWave Pi – Rail Radio Monitor &amp; Archive" />
+          <img
+            src="/static/railwave-pi-logo.png"
+            width="1448"
+            height="665"
+            alt="RailWave Pi – Rail Radio Monitor &amp; Archive"
+          />
         </a>
         <nav aria-label="Dashboard">
           <a href="#overview">Overview</a>
@@ -20,6 +25,39 @@
         </nav>
         <div class="tools">
           <span id="generated">Loading</span>
+          <details id="preferences">
+            <summary aria-label="Display preferences" title="Display preferences">
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <path d="M3 7h4m6 0h8M3 17h8m6 0h4" />
+                <circle cx="10" cy="7" r="3" />
+                <circle cx="14" cy="17" r="3" />
+              </svg>
+            </summary>
+            <div class="preferences-panel">
+              <label for="theme">Appearance</label>
+              <select id="theme">
+                <option value="system">Follow system</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+              <label for="interval">Status refresh</label>
+              <select id="interval">
+                <option value="15">15 seconds</option>
+                <option value="30" selected>30 seconds</option>
+                <option value="60">1 minute</option>
+                <option value="300">5 minutes</option>
+                <option value="0">Manual only</option>
+              </select>
+            </div>
+          </details>
           <button id="refresh" aria-label="Refresh status" title="Refresh status">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M21 4v6h-6M21 10a9 9 0 1 0-1 7" />
@@ -33,10 +71,12 @@
         <div>
           <div id="host">Rail radio monitor</div>
           <h1 id="title">Recorder overview</h1>
+          <div id="identity"></div>
         </div>
         <span id="overall" class="pill">Checking…</span>
       </div>
       <div role="alert" id="error" hidden></div>
+      <div role="status" id="freshness" hidden></div>
       <div id="issues"></div>
       <section id="overview">
         <div id="metrics" class="grid"></div>

@@ -1,6 +1,6 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-const colors = ["#008573", "#476cce", "#a7590c", "#864eb6"];
+const colors = ["var(--channel1)", "var(--channel2)", "var(--channel3)", "var(--channel4)"];
 const color = (index) => colors[index % colors.length];
 const pages = { overview: "Recorder overview", trends: "Trends", diagnostics: "Diagnostics" };
 const statuses = { ok: "Healthy", warn: "Warning", fail: "Failure" };
@@ -81,12 +81,25 @@ function channel(c, i) {
   node.style.setProperty("--series", color(i));
   const name = el("h3", c.frequency_mhz || c.name);
   if (c.frequency_mhz) name.append(el("small", " MHz"));
-  const healthy = c.service?.ok && c.pulse_source_exists;
+  const recent = c.last_save?.age_seconds;
+  let state = "Monitoring",
+    level = "ok";
+  if (!c.service?.ok) {
+    state = "Offline";
+    level = "fail";
+  } else if (!c.pulse_source_exists) {
+    state = "Check audio";
+    level = "fail";
+  } else if (c.clipping?.ok === false) {
+    state = "Clipping";
+    level = "warn";
+  } else if (recent != null && recent < 60) state = "Just saved";
+  else if (c.recent_recordings?.hourly_saves?.length && c.recent_recordings.hourly_saves.every((n) => n === 0)) {
+    state = "Quiet";
+    level = "";
+  }
   const label = c.display_name || "Channel " + String(i + 1).padStart(2, "0");
-  head.append(
-    el("div", label, c.display_name ? "channel-name" : "label"),
-    el("span", healthy ? "Monitoring" : c.service?.ok ? "Check audio" : "Offline", healthy ? "pill ok" : "pill fail"),
-  );
+  head.append(el("div", label, c.display_name ? "channel-name" : "label"), el("span", state, "pill " + level));
   const stats = el("div", null, "stats");
   const saves = c.recent_recordings?.hourly_saves;
   const count = saves?.some(Number.isFinite) ? saves.reduce((sum, n) => sum + n, 0) : null;
@@ -150,8 +163,8 @@ function chart(series, points, suffix = "") {
       group.append(bar);
     });
     if (p.values.every((v) => v == null)) group.classList.add("missing");
-    const step = Math.ceil(points.length / 5);
-    if ((index % step === 0 && points.length - index > step / 2) || index === points.length - 1)
+    const step = Math.ceil(points.length / 4);
+    if ((index % step === 0 && points.length - index > step * 0.8) || index === points.length - 1)
       group.append(el("span", p.tick, "tick"));
     const show = () => {
       tip.textContent = text;
@@ -206,7 +219,12 @@ function activity() {
 function diagnostics(d, h, s, net) {
   const rows = (items) => Object.entries(items).map(([k, v]) => row(k, v));
   const clip = (c) => (c ? c.count + " events · " + c.max_samples + " peak samples" : "Unknown");
-  const services = [...d.services, ...d.timers, ...d.channels.map((c) => c.service)].filter(Boolean);
+  const services = [
+    ...d.services,
+    d.runtime.dashboard?.service,
+    ...d.timers,
+    ...d.channels.map((c) => c.service),
+  ].filter(Boolean);
   const configuration = d.channels.map((c) => {
     const notes = [];
     if (!c.configured_name) notes.push("Channel name unavailable");
@@ -220,7 +238,9 @@ function diagnostics(d, h, s, net) {
   $("details").replaceChildren(
     panel(
       "Services & timers",
-      services.map((v) => row(v.name, v.active + " / " + v.enabled, v.ok ? "ok" : "fail")),
+      services.map((v) =>
+        row(v.name, v.active + " / " + v.enabled, v.ok ? "ok" : v.enabled === "disabled" ? "" : "fail"),
+      ),
     ),
     panel(
       "Network",
@@ -230,6 +250,7 @@ function diagnostics(d, h, s, net) {
         "Wi-Fi": d.network.wifi_ssid || "Unknown",
         Signal: unit(h.signal_dbm, " dBm"),
         "Last probe": date(net.generated_at),
+        "Remote checked": date(d.rclone.as_of || (d.rclone.configured ? d.generated_at : null)),
         "Last failure": date(net.last_failure?.generated_at),
         "Failure details": net.last_failure?.summary || "None recorded",
         "Confirmed losses": net.remedy?.loss_count,
@@ -320,6 +341,7 @@ function render(d) {
   const net = d.network.latest_check,
     pending = d.storage.pending_recordings;
   $("host").textContent = d.site || d.host;
+  $("identity").textContent = [d.identity?.location, d.identity?.description].filter(Boolean).join(" · ");
   $("generated").textContent = "Updated " + clock(new Date(d.generated_at));
   $("overall").textContent = statuses[d.overall] || "Unknown";
   $("overall").className = "pill " + d.overall;
@@ -364,7 +386,9 @@ function render(d) {
     row("Watchdog", h.watchdog_state || "Unknown", h.watchdog_state === "active" ? "ok" : ""),
   ];
   $("health").replaceChildren(
-    ...d.services.map((v) => row(v.name.replace(".service", ""), v.active, v.ok ? "ok" : "fail")),
+    ...d.services.map((v) =>
+      row(v.name.replace(".service", ""), v.active, v.ok ? "ok" : v.enabled === "disabled" ? "" : "fail"),
+    ),
     row(
       "Cloud storage",
       d.rclone.configured ? (d.rclone.reachable ? "Reachable" : "Unreachable") : "Local only",
@@ -408,7 +432,7 @@ function renderTrends() {
   $("coverage").textContent = samples
     ? samples +
       " samples across " +
-      rows.filter(r=>r.samples>0).length +
+      rows.filter((r) => r.samples > 0).length +
       " of " +
       range +
       " hours · " +
@@ -417,13 +441,17 @@ function renderTrends() {
     : "No history yet. Check the status history timer.";
   const channels = current?.channels || [];
   const activityPanel = panel("Recordings by channel", [
-    chart(channels.map(channelLabel), buckets.map(b => ({
-      ...b, values: channels.map(c => {
-        const counts=b.rows.map(r=>r.saves?.[c.name]).filter(Number.isFinite);
-        return counts.length ? counts.reduce((sum,n)=>sum+n,0) : null;
-      })
-    }))),
-    el("small","Totals include logged saves only. Gaps can reduce counts.")
+    chart(
+      channels.map(channelLabel),
+      buckets.map((b) => ({
+        ...b,
+        values: channels.map((c) => {
+          const counts = b.rows.map((r) => r.saves?.[c.name]).filter(Number.isFinite);
+          return counts.length ? counts.reduce((sum, n) => sum + n, 0) : null;
+        }),
+      })),
+    ),
+    el("small", "Totals include logged saves only. Gaps can reduce counts."),
   ]);
   const metrics = [
     ["CPU temperature", "temperature_c", " °C"],
@@ -500,20 +528,75 @@ async function refresh() {
   if ($("refresh").disabled) return;
   $("refresh").disabled = true;
   try {
-    render(await getJSON("/api/overview"));
+    const data = await getJSON("/api/overview");
+    render(data);
+    receivedAt = Math.min(Date.now(), Date.parse(data.generated_at) || Date.now());
+    $("freshness").hidden = true;
     $("error").hidden = true;
+    checkFreshness();
   } catch {
+    $("freshness").hidden = true;
     $("overall").className = "pill warn";
-    $("overall").textContent = "Status stale";
+    $("overall").textContent = current ? "Status stale" : "Unavailable";
     $("error").textContent = current
       ? "Refresh failed. Showing the last response from " + date(current.generated_at) + "."
-      : "Status unavailable. Retrying automatically.";
+      : "Status unavailable. Use refresh to retry.";
     $("error").hidden = false;
     $("generated").textContent = "Update failed";
   } finally {
     $("refresh").disabled = false;
   }
 }
+const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
+let refreshTimer, trendsTimer, receivedAt;
+function setTheme() {
+  const value = $("theme").value;
+  document.documentElement.dataset.theme = value === "system" ? (systemDark.matches ? "dark" : "light") : value;
+}
+function schedule() {
+  clearInterval(refreshTimer);
+  clearInterval(trendsTimer);
+  const seconds = Number($("interval").value);
+  if (!seconds) return;
+  refreshTimer = setInterval(() => {
+    if (!document.hidden) refresh();
+  }, seconds * 1000);
+  trendsTimer = setInterval(() => {
+    if (!document.hidden && !$("trends").hidden) loadTrends();
+  }, 300000);
+}
+for (const [key, apply] of [
+  ["theme", setTheme],
+  ["interval", schedule],
+]) {
+  const select = $(key);
+  const pref = "railwave." + key;
+  try {
+    const saved = localStorage.getItem(pref);
+    if ([...select.options].some((o) => o.value === saved)) select.value = saved;
+  } catch {
+    /* Preferences can still change when browser storage is disabled. */
+  }
+  select.onchange = () => {
+    try {
+      localStorage.setItem(pref, select.value);
+    } catch {
+      /* Session only. */
+    }
+    apply();
+  };
+  apply();
+}
+systemDark.addEventListener("change", setTheme);
+document.addEventListener("click", (e) => {
+  if (!$("preferences").contains(e.target)) $("preferences").open = false;
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && $("preferences").open) {
+    $("preferences").open = false;
+    $("preferences").querySelector("summary").focus();
+  }
+});
 $("refresh").onclick = () => {
   refresh();
   if (!$("trends").hidden) loadTrends();
@@ -523,12 +606,18 @@ $("range").onchange = renderTrends;
 window.addEventListener("hashchange", navigate);
 navigate();
 refresh();
-setInterval(() => {
-  if (!document.hidden) refresh();
-}, 30000);
-setInterval(() => {
-  if (!document.hidden && !$("trends").hidden) loadTrends();
-}, 300000);
+function checkFreshness() {
+  if (receivedAt && Date.now() - receivedAt > 900000 && $("error").hidden) {
+    $("freshness").textContent = "This view is over 15 minutes old. Refresh for current readings.";
+    $("freshness").hidden = false;
+    $("overall").textContent = "Status stale";
+    $("overall").className = "pill warn";
+  }
+}
+setInterval(checkFreshness, 30000);
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) $("refresh").click();
+  if (!document.hidden) {
+    checkFreshness();
+    if (Number($("interval").value)) $("refresh").click();
+  }
 });

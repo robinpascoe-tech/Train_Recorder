@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import time
 from functools import lru_cache
 from importlib.metadata import version
@@ -29,7 +30,22 @@ _STATUS_CACHE: dict[str, object] = {
 
 @lru_cache(maxsize=1)
 def software_versions():
-    versions = {"Python": platform.python_version(), "Flask": version("flask"), "Kernel": platform.release()}
+    versions = {"RailWave Pi": "v1.6.0-dev", "Python": platform.python_version(), "Flask": version("flask"), "Kernel": platform.release()}
+    try:
+        versions["Operating system"] = platform.freedesktop_os_release().get("PRETTY_NAME")
+    except OSError:
+        versions["Operating system"] = None
+    root = Path(__file__).resolve().parent.parent
+    for label, args in (("Git commit", ["rev-parse", "--short", "HEAD"]), ("Git branch", ["branch", "--show-current"])):
+        versions[label] = None
+        if (root / ".git").exists():
+            result = status_json.run_cmd(["git", "-C", str(root), *args], timeout=2)
+            if result["ok"]:
+                versions[label] = result["stdout"] or "Detached"
+    # Read the startup banner. Invoking the receiver can contend for the SDR.
+    banner = status_json.run_cmd(["journalctl", "-b", "-u", "rtl_airband.service", "--grep=^RTLSDR-Airband version ", "-n", "1", "-o", "cat", "--no-pager"], timeout=3)
+    match = re.match(r"RTLSDR-Airband version ([A-Za-z0-9._+-]+)", banner["stdout"])
+    versions["RTLSDR-Airband"] = match[1] if match else None
     packages = status_json.run_cmd(["dpkg-query", "-W", "-f=${Package}\t${Version}\n", "pulseaudio", "sox", "rclone"], timeout=2)
     for line in packages["stdout"].splitlines():
         name, separator, value = line.partition("\t")
@@ -54,7 +70,7 @@ def _cached_status(force):
     recordings = {}
     payload = status_json.collect_status(dashboard=True, recordings=recordings)
     status_history.add_recording_counts(payload, recordings)
-    payload["site"] = os.environ.get("DASHBOARD_SITE_NAME") or payload.get("host")
+    payload["site"] = os.environ.get("DASHBOARD_SITE_NAME") or payload.get("identity", {}).get("name") or payload.get("host")
     payload["software"] = software_versions()
     payload["history"] = status_history.read_payload()
     history = payload["history"]["summary"]
