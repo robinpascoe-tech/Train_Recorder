@@ -309,7 +309,7 @@ def last_journal_event(units: list[str], minutes: int, pattern: str, *, lines=No
     }
 
 
-def recent_recordings(units: list[str], minutes: int, output_suffix: str, end_epoch: int | None = None, *, lines=None) -> dict[str, Any]:
+def recent_recordings(units: list[str], minutes: int, output_suffix: str, end_epoch: int | None = None, *, lines=None, save_times=None) -> dict[str, Any]:
     events: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
     for line in journal_lines(units, minutes) if lines is None else lines:
@@ -337,6 +337,8 @@ def recent_recordings(units: list[str], minutes: int, output_suffix: str, end_ep
             }
         )
     events.sort(key=lambda item: item["epoch"])
+    if save_times is not None:
+        save_times.extend(event["epoch"] for event in events)
     latest = events[-1] if events else None
     # One shared end time keeps bins aligned across sequential journal queries.
     end = end_epoch if end_epoch is not None else int(time.time()) + 1
@@ -457,7 +459,7 @@ def dashboard_remote(env, wifi):
     return rclone_status(env)
 
 
-def collect_status(*, dashboard=False) -> dict[str, Any]:
+def collect_status(*, dashboard=False, recordings=None) -> dict[str, Any]:
     env = runtime_env()
     channels = channels_list(env)
     pulse_server = env.get("PULSE_SERVER", PULSE_SERVER)
@@ -495,6 +497,7 @@ def collect_status(*, dashboard=False) -> dict[str, Any]:
         journal_units = units[channel]
         lines = indexed_lines(journal, journal_units, journal_window)
         last_save = last_journal_event(journal_units, journal_window, rf"Saved .*{re.escape(output_suffix)}\.mp3", lines=lines)
+        save_times = recordings.setdefault(channel, []) if recordings is not None and journal is not None else None
         channel_item = {
             "name": channel,
             "env_file": str(CONFIG_DIR / f"{channel}.env"),
@@ -506,7 +509,7 @@ def collect_status(*, dashboard=False) -> dict[str, Any]:
             "pulse_source_exists": monitor in source_names if monitor else False,
             "output_suffix": output_suffix,
             "last_save": last_save,
-            "recent_recordings": recent_recordings(journal_units, journal_window, output_suffix, activity_end, lines=lines),
+            "recent_recordings": recent_recordings(journal_units, journal_window, output_suffix, activity_end, lines=lines, save_times=save_times),
             "clipping": clipping_summary(journal_units, clipping_window, clipping_warn_count, clipping_warn_max_samples, lines=indexed_lines(journal, journal_units, clipping_window)),
         }
         channel_statuses.append(channel_item)

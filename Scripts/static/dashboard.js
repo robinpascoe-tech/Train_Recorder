@@ -199,7 +199,7 @@ function activity() {
   const focus = [...$("activity").querySelectorAll(".group")].indexOf(document.activeElement);
   $("activity").replaceChildren(
     chart(channels.map(channelLabel), points),
-    el("small", "Saves per hour from available journal entries. Restarts can leave gaps."),
+    el("small", "Hourly saves · current hour in progress. Shading marks missing data."),
   );
   if (focus >= 0) $("activity").querySelectorAll(".group")[focus]?.focus({ preventScroll: true });
 }
@@ -408,13 +408,23 @@ function renderTrends() {
   $("coverage").textContent = samples
     ? samples +
       " samples across " +
-      rows.length +
+      rows.filter(r=>r.samples>0).length +
       " of " +
       range +
       " hours · " +
       step +
       "h groups · Shading marks missing samples."
     : "No history yet. Check the status history timer.";
+  const channels = current?.channels || [];
+  const activityPanel = panel("Recordings by channel", [
+    chart(channels.map(channelLabel), buckets.map(b => ({
+      ...b, values: channels.map(c => {
+        const counts=b.rows.map(r=>r.saves?.[c.name]).filter(Number.isFinite);
+        return counts.length ? counts.reduce((sum,n)=>sum+n,0) : null;
+      })
+    }))),
+    el("small","Totals include logged saves only. Gaps can reduce counts.")
+  ]);
   const metrics = [
     ["CPU temperature", "temperature_c", " °C"],
     ["Wi-Fi signal", "signal_dbm", " dBm"],
@@ -429,6 +439,7 @@ function renderTrends() {
     metrics.push([title + " · active samples", name, "%"]);
   }
   $("charts").replaceChildren(
+    activityPanel,
     ...metrics.map(([title, key, suffix]) => {
       function mean(records) {
         let sum = 0,

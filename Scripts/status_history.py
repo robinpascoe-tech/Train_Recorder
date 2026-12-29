@@ -130,6 +130,48 @@ def summarize(snapshots: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 HOURLY_FILE = STATE_DIR / "hourly-history.json"
+SAVES_FILE = STATE_DIR / "recording-hours.json"
+
+
+def recording_hours(recordings, *, persist=False, now=None):
+    """Merge deduplicated journal epochs with the last timer checkpoint.
+
+    Each hour has its own high-water mark per channel. Losing older journal
+    lines, including during a reboot, must never subtract a recorded save.
+    No recording paths, filenames or individual event lists are persisted.
+    """
+    current = int(now if now is not None else datetime.now(timezone.utc).timestamp()) // 3600 * 3600
+    saved = load_history(SAVES_FILE)
+    rows = {item["epoch"]: item for item in saved if current - 720 * 3600 < item.get("epoch", 0) <= current}
+    changed = len(rows) != len(saved)
+    for name, times in recordings.items():
+        for stamp in sorted(times):
+            hour = int(stamp) // 3600 * 3600
+            if not current - 720 * 3600 < hour <= current:
+                continue
+            values = rows.setdefault(hour, {"epoch": hour, "channels": {}})["channels"]
+            count, last = values.get(name, [0, 0])
+            if stamp > last:
+                values[name] = [count + 1, stamp]
+                changed = True
+        # Only infer a quiet hour when a successful probe actually ran.
+        current_values = rows.setdefault(current, {"epoch": current, "channels": {}})["channels"]
+        if name not in current_values:
+            current_values[name] = [0, 0]
+            changed = True
+    if persist and changed:
+        write_history([rows[k] for k in sorted(rows)], SAVES_FILE, retention_hours=720)
+    return {hour: {name: pair[0] for name, pair in row["channels"].items()} for hour, row in rows.items()}
+
+
+def add_recording_counts(payload, recordings):
+    """Overlay current journal data on the persisted hourly series without writing."""
+    end = (int(parse_time(payload["generated_at"]).timestamp()) // 3600 + 1) * 3600
+    hours = recording_hours(recordings, now=end - 1)
+    for channel in payload["channels"]:
+        recent = channel["recent_recordings"]
+        recent["hourly_end_epoch"] = end
+        recent["hourly_saves"] = [hours.get(hour, {}).get(channel["name"]) for hour in range(end - 86400, end, 3600)]
 
 
 def aggregate_hours(snapshots):
@@ -175,7 +217,9 @@ def trend_hours(snapshots, persist=False):
 def append_snapshot(retention_hours: int = DEFAULT_RETENTION_HOURS) -> dict[str, Any]:
     snapshots = prune_history(load_history(), retention_hours)
     reliability.update()
-    snapshots.append(compact_snapshot(status_json.collect_status()))
+    recordings = {}
+    snapshots.append(compact_snapshot(status_json.collect_status(recordings=recordings)))
+    recording_hours(recordings, persist=True)
     snapshots = prune_history(snapshots, retention_hours)
     write_history(snapshots, retention_hours=retention_hours)
     trend_hours(snapshots, persist=True)

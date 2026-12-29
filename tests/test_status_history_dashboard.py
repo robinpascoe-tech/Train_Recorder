@@ -75,6 +75,20 @@ class StatusHistoryTests(unittest.TestCase):
                 self.assertEqual(status_history.trend_hours(snapshots[-2:], persist=True), first)
                 write.assert_not_called()
 
+    def test_save_totals_survive_repeated_windows_rotation_and_reboot(self):
+        now = 3600 * 1000
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(status_history, "SAVES_FILE", Path(folder) / "saves.json"):
+            old = {"a": [now - 720 * 3600, now - 3, now - 2, now - 1], "b": []}
+            status_history.recording_hours(old, persist=True, now=now - 1)
+            first = status_history.recording_hours({"a": [now - 1, now + 1], "b": []}, persist=True, now=now + 2)
+            self.assertEqual(first[now - 3600]["a"], 3)
+            self.assertEqual(first[now], {"a": 1, "b": 0})
+            self.assertNotIn(now - 720 * 3600, first)
+            preview = status_history.recording_hours({"a": [now + 5]}, now=now + 6)
+            self.assertEqual(preview[now]["a"], 2)
+            self.assertEqual(status_history.recording_hours({}, now=now + 6), first)
+            self.assertEqual(status_history.recording_hours({}, now=now + 720 * 3600), {})
+
     def test_summarize_reports_latest_and_trends(self):
         now = datetime.now(timezone.utc)
         snapshots = [

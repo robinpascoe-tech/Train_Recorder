@@ -51,7 +51,9 @@ def _cached_status(force):
     if not force and isinstance(cached, dict) and now < expires_at:
         return dict(cached)
 
-    payload = status_json.collect_status(dashboard=True)
+    recordings = {}
+    payload = status_json.collect_status(dashboard=True, recordings=recordings)
+    status_history.add_recording_counts(payload, recordings)
     payload["site"] = os.environ.get("DASHBOARD_SITE_NAME") or payload.get("host")
     payload["software"] = software_versions()
     payload["history"] = status_history.read_payload()
@@ -75,7 +77,10 @@ def render_page() -> str:
 
 @app.route("/api/trends")
 def api_trends():
-    return jsonify(status_history.trend_hours(status_history.load_history()))
+    rows = {row["epoch"]: row for row in status_history.trend_hours(status_history.load_history())}
+    for hour, counts in status_history.recording_hours({}).items():
+        rows.setdefault(hour, {"epoch": hour, "metrics": {}, "samples": 0})["saves"] = counts
+    return jsonify([rows[key] for key in sorted(rows)])
 
 
 @app.route("/")
@@ -87,7 +92,7 @@ def index() -> str:
 def api_overview():
     payload = dashboard_status()
     # Charts load their own samples on demand. Keep /api/status compatible.
-    payload["history"] = {key: value for key, value in payload["history"].items() if key != "snapshots"}
+    payload["history"] = {key: value for key, value in payload.get("history", {}).items() if key != "snapshots"}
     return jsonify(payload)
 
 
