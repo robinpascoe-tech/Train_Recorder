@@ -19,6 +19,14 @@ The default example setup:
 - SOX-based VOX recorder services that write one MP3 per transmission.
 - Optional rclone sync/move of recordings to cloud storage.
 
+## Reliability monitoring
+
+The v1.5.0 changes are deployed for soak testing. The latest tagged release is v1.4.0.
+
+Run `sudo /opt/train-recorder/Scripts/site_config.sh doctor` for hardware, watchdog and stream evidence. Enable the optional [history timer](docs/OPERATIONS.md#dashboard-history) to preserve incident records across restarts. The dashboard estimates single-stream availability from RTLSDR-Airband logs and reports unknown time separately.
+
+The [network check](docs/OPERATIONS.md#wi-fi-and-network-check) defaults to monitoring only. Even with recovery enabled, an isolated gateway ping timeout only raises a warning. Use `sudo /opt/train-recorder/Scripts/wifi_check.py --json --no-write-state` to investigate without changing recovery state.
+
 ## Repository Layout
 
 ```text
@@ -36,7 +44,8 @@ Scripts/
   health_check.sh            Dynamic service, PulseAudio, storage, sync, and channel checks.
   doctor.sh                  Read-only install and runtime sanity checker.
   status_json.py             Machine-readable status collector for automation and dashboards.
-  status_history.py          Rolling dashboard status history recorder.
+  status_history.py          Rolling dashboard snapshots and incident collection.
+  reliability.py             Hardware probes, incident labels and stream estimates.
   recording_diagnostics.py   Read-only recent MP3 sample diagnostics for tuning.
   dashboard.py               Optional read-only Flask status dashboard.
   wifi_check.py              Optional Wi-Fi/network health check with conservative remedy mode.
@@ -171,7 +180,7 @@ The VOX recorder is intentionally parameterized with environment variables so ad
 
 `Scripts/site_config.sh` is now a thin shell wrapper around the testable Python implementation in `Scripts/site_config.py`. Keep behavior changes in the Python module so unit tests can cover parsing, generation, plan output, and apply reconciliation.
 
-The Python test suite now covers `site_config.py`, `status_json.py`, `wifi_check.py`, `recording_diagnostics.py`, `status_history.py`, and the dashboard API/render helpers. That coverage is intentionally helper-focused so operator-visible regressions are caught without needing a live Pi in CI.
+The Python test suite now covers `site_config.py`, `status_json.py`, `wifi_check.py`, `recording_diagnostics.py`, `status_history.py`, `reliability.py`, and the dashboard API/render helpers. That coverage is intentionally helper-focused so operator-visible regressions are caught without needing a live Pi in CI.
 
 Failure-oriented tests now cover `site_config.py apply` paths for missing runtime directories, partial file-copy failures, `systemctl` failures, stale non-file targets, and restore-note output after backups are created.
 
@@ -206,8 +215,8 @@ Useful variables:
 | `CHECK_RECENT_SYNC_SUCCESS` | `true` | Fail health checks when `train-recorder-sync.service` has not finished recently. |
 | `MAX_SYNC_SUCCESS_AGE_MINUTES` | `30` | Recent-success window for the rclone sync service. |
 | `WIFI_CHECK_REMEDY` | `false` | Lets `train-recorder-wifi-check.timer` run `wifi_check.py` in remedy mode instead of check-only mode. |
-| `WIFI_CHECK_ALLOW_REBOOT` | `false` | Allows `wifi_check.py --remedy` to request a reboot after repeated core network failures; keep disabled unless the site has been explicitly tested for this behavior. |
-| `WIFI_CHECK_REBOOT_FAILURE_THRESHOLD` | `3` | Consecutive failed Wi-Fi/network checks required before remedy mode may request one reboot. |
+| `WIFI_CHECK_ALLOW_REBOOT` | `false` | Permits one reboot after staged recovery, cooldown and repeated confirmed losses. Keep disabled during soak testing. |
+| `WIFI_CHECK_REBOOT_FAILURE_THRESHOLD` | `3` | Minimum consecutive confirmed connectivity losses. Application failures alone do not count. |
 | `RCLONE_MIN_AGE` | `15s` | Minimum file age before `sync.sh` allows rclone to move a completed MP3. |
 | `CLIPPING_WINDOW_MINUTES` | `1440` | Journal lookback window used by status, doctor, and dashboard clipping summaries. |
 | `CLIPPING_WARN_COUNT` | `50` | Warning threshold for SOX clipping messages within the clipping window; set `0` to disable the count threshold. |

@@ -175,44 +175,60 @@ sudo /opt/train-recorder/Scripts/status_history.py --json --no-write
 
 ## Wi-Fi and Network Check
 
-The optional Wi-Fi/network check can be run manually or by timer:
+For a read-only probe, run the following command. It skips all recovery actions and leaves the stored counters, reboot latch and last failure unchanged.
 
 ```bash
-sudo /opt/train-recorder/Scripts/wifi_check.py
-sudo /opt/train-recorder/Scripts/wifi_check.py --json
+sudo /opt/train-recorder/Scripts/wifi_check.py --json --no-write-state
 ```
 
-The latest result is written to:
-
-```text
-/var/lib/train-recorder/wifi-check.json
-```
-
-Enable the check-only timer:
+For ongoing monitoring, enable the five-minute timer. It saves results to `/var/lib/train-recorder/wifi-check.json`. A normal manual run also updates this file, even with `--json`. The most recent `last_failure` remains visible after recovery. Use `overall` and `generated_at` to assess current health.
 
 ```bash
 sudo systemctl enable --now train-recorder-wifi-check.timer
 ```
 
-The script checks local IP assignment, default gateway reachability, DNS resolution, rclone remote reachability when configured, and the local dashboard API. It also records Wi-Fi SSID when the installed network tools can detect it. The JSON state preserves `last_failure` after recovery so the dashboard and diagnostics bundle can show the most recent network failure age and failed check names.
+The timer defaults to check-only mode. Set `WIFI_CHECK_REMEDY=true` in `/etc/train-recorder/common.env` to enable recovery. A manual `sudo /opt/train-recorder/Scripts/wifi_check.py --remedy` also enables it for that run. Either can interrupt remote access.
 
-Manual remedy mode is available:
+### Recovery decisions
+
+The checker retries a failed DNS lookup once. A successful check of a configured rclone remote rules out network recovery, even if another check fails. Otherwise the following rules apply.
+
+| Observation | Result in remedy mode |
+|---|---|
+| The default gateway exists but only its ping fails | Report `warn` and exit successfully. Check whether the router accepts ICMP. |
+| Only DNS, the active dashboard API or rclone fails | Report the failed check. Leave Wi-Fi alone. |
+| No assigned IP address or no default gateway | Count a confirmed loss and consider recovery. |
+| Gateway ping and both DNS attempts fail | Count a confirmed loss and consider recovery. |
+
+Each eligible run tries one step. The first uses `wpa_cli reconnect` when available. The next step, or the fallback when `wpa_cli` is missing, uses the first active provider in order — NetworkManager to connect `wlan0`, dhcpcd to renew its configuration, or a wpa_supplicant restart. After an action the checker waits three seconds and repeats the probes. Recovery stages have a ten-minute cooldown.
+
+Reboot is disabled by default. Even with `WIFI_CHECK_ALLOW_REBOOT=true`, a later eligible run must see continued loss after both stages and the cooldown. The threshold `WIFI_CHECK_REBOOT_FAILURE_THRESHOLD` defaults to three consecutive confirmed losses, tracked by `remedy.loss_count`. Three failed timer runs alone do not authorize a reboot. The checker must save the latch before requesting a reboot. A fully successful check clears it.
+
+## Incident evidence and stream estimates
+
+The [history timer](#dashboard-history) samples the current boot’s journal every five minutes and atomically replaces `/var/lib/train-recorder/incidents.json`. It keeps up to 512 events across boots. Changing snapshot retention does not change this limit. The dashboard and JSON report show up to 20 recent events. Text doctor shows five. Dashboard timestamps use browser local time and doctor uses UTC.
+
+### Investigating an outage
+
+1. Run `sudo /opt/train-recorder/Scripts/site_config.sh doctor`. Compare boot time with the last incident. A boot marker records a restart but cannot establish the cause. A power cut can erase events since the last sample.
+2. Compare current and since-boot undervoltage and throttling flags. Check temperature, signal, memory, swap, storage errors and USB events. An unavailable probe means unknown. The [watchdog fields](WATCHDOG.md#reading-watchdog-evidence) help verify host protection.
+3. Check `reliability.stream.as_of` in `site_config.sh doctor --json` or the dashboard’s `/api/status`. If missing or stale, inspect the collector before diagnosing the feed.
 
 ```bash
-sudo /opt/train-recorder/Scripts/wifi_check.py --remedy
+systemctl list-timers --all train-recorder-status-history.timer
+journalctl -u train-recorder-status-history.service -n 30 --no-pager
 ```
 
-Set `WIFI_CHECK_REMEDY=true` in `/etc/train-recorder/common.env` if you want the timer to run in remedy mode instead of check-only mode.
+For one Broadcastify stream, RTLSDR-Airband journal messages indicate connection changes and retries. They cannot verify what listeners heard. The estimate covers the 24 hours ending at `as_of`. Compare these fields together.
 
-An isolated gateway ping timeout is a warning. A configured, reachable rclone remote rules out recovery. Otherwise a missing IP or default route or a failed gateway ping together with failed DNS after retry can trigger recovery. Dashboard, DNS or remote failures alone never reset Wi-Fi. Each eligible run tries one step, starting with reconnect and escalating to a device connection via NetworkManager or a fallback on the Pi's wlan0. A fresh probe follows each action. There is a ten-minute cooldown. Read-only diagnostics using --no-write-state never take actions.
+| Field | Meaning |
+|---|---|
+| `state` | Last observed state. It becomes `unknown` after a boot change or when the sample is over 15 minutes old or in the future. |
+| `downtime_s_24h` | Seconds observed disconnected. |
+| `unknown_s_24h` | Seconds without an established state, including time before the first observation and gaps after a restart. |
+| `availability_pct_observed` | Connected time divided by observed time. JSON returns `null` if the whole window is unknown. |
 
-Reboot remains disabled by default. With WIFI_CHECK_ALLOW_REBOOT=true, both recovery stages and the cooldown must pass, and WIFI_CHECK_REBOOT_FAILURE_THRESHOLD consecutive confirmed losses must be reached. A persisted latch blocks further reboots until a successful check. Keep reboot disabled during initial soak testing.
-
-### Incident evidence and stream estimates
-
-Enable train-recorder-status-history.timer to sample the current boot's journal every five minutes. The timer atomically replaces /var/lib/train-recorder/incidents.json with up to 512 fixed-label events and collection state. The dashboard and doctor show hardware and stream evidence. Diagnostics include the event file. A boot marker records a restart, but cannot identify its cause. Power loss can erase unsampled events. A watchdog boot status of zero does not rule out a reset.
-
-For a single stream, connection and loss messages estimate availability over the observed part of the 24 hours ending at the sample time. They cannot confirm listener audio. Missing evidence before the first connection state, reboot gaps, journal truncation and collection gaps over 15 minutes introduce unknown time. A stale sample shows an unknown current state. Counts cover retained events only. Unavailable hardware probes display unknown. The dashboard shows the latest 20 incidents in browser local time. Doctor timestamps use UTC.
+For example, 100% availability with 23 hours unknown means just one hour of observed connectivity. Retained events and available journal entries limit the estimates. A truncated journal sample or collection gap over 15 minutes can leave the state unknown until another stream event.
 
 ## Diagnostics Bundle
 
@@ -222,7 +238,7 @@ For support or deeper troubleshooting, collect a sanitized diagnostics bundle:
 sudo /opt/train-recorder/Scripts/collect_diagnostics.sh
 ```
 
-The script writes a timestamped `.tar.gz` under `/tmp` by default. It gathers doctor output, status JSON, service states, timers, recent journals, package versions, PulseAudio sinks/sources, disk and log usage, recording counts and permissions, rclone reachability checks, and redacted copies of RailWave Pi configs.
+The script writes a timestamped `.tar.gz` under `/tmp` by default. It includes the saved incident record at `configs/incidents.json`, doctor output, status JSON, service states, timers, recent journals, package versions, PulseAudio sinks/sources, disk and log usage, recording counts and permissions, rclone reachability checks, and redacted copies of RailWave Pi configs.
 
 Known sensitive fields such as Broadcastify passwords, mountpoints, rclone tokens, and generic token/secret values are redacted from copied configs. Still review the bundle before sharing it publicly.
 

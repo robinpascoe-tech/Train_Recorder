@@ -100,4 +100,4 @@ Use the diagnostics bundle for support snapshots because it redacts known sensit
 sudo /opt/train-recorder/Scripts/collect_diagnostics.sh
 ```
 
-Review the bundle before sharing it.
+Review the bundle before sharing it. The incident collector saves fixed event labels instead of raw journal messages, but `configs/incidents.json` still reveals boot and outage times. Other bundle files can contain raw journal entries, hostnames, SSIDs, IP addresses, stream destinations and cloud paths. Review those files separately. Treat the dashboard and its JSON endpoints as private operational data.

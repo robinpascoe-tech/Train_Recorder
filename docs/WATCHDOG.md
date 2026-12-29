@@ -9,6 +9,14 @@ The preferred recovery order is:
 3. Operator-visible warnings through doctor, dashboard, and deploy validation.
 4. Hardware watchdog reboot only when the operating system or systemd stops making progress.
 
+## Reading watchdog evidence
+
+Run `sudo /opt/train-recorder/Scripts/site_config.sh doctor --json` and inspect `reliability.hardware`. Compare `watchdog_config` (systemd’s requested runtime interval) with `watchdog_state` and `watchdog_timeout_s` from the kernel. Missing fields or null values mean the probe could not establish that detail. These checks do not exercise a reset.
+
+`watchdog_bootstatus` is the driver’s raw boot status. Zero alone cannot rule out a reset. Compare `boot_time` with the [incident timeline](OPERATIONS.md#incident-evidence-and-stream-estimates) and any previous-boot logs before attributing an outage to the watchdog.
+
+The [network recovery policy](OPERATIONS.md#recovery-decisions) runs independently. Enabling a host watchdog does not authorize Wi-Fi recovery reboots.
+
 ## Current Service Posture
 
 - `vox@<channel>.service` already uses `Restart=on-failure` with a 30 second delay. This is appropriate because SOX recorder processes can restart without rewriting live config.

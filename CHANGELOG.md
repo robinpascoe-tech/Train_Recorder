@@ -8,15 +8,18 @@ This project follows a practical release process. Changes before the first publi
 
 ### Added
 
-- Bounded incident history across boots, Pi hardware and watchdog reporting, and estimated stream connectivity and coverage in doctor, diagnostics and the dashboard.
-- Staged Wi-Fi recovery with retries, verification, cooldowns and separate confirmed loss counting. Isolated gateway ping failures now warn. Application failures alone cannot reset Wi-Fi. Read-only checks cannot request a reboot.
+- A persistent 512-event incident timeline collected by the existing history timer and included in diagnostics.
+- Hardware and watchdog readings, stream connection history and estimated 24-hour availability with unknown time shown separately in doctor and the dashboard.
 
 ### Changed
+
+- Wi-Fi recovery now retries DNS, verifies each recovery action and observes a ten-minute cooldown. An isolated gateway ping failure raises a warning. Application failures alone cannot trigger network recovery.
+- `wifi_check.py --no-write-state` now suppresses recovery and reboot requests even when remedy mode is enabled.
 
 - RailWave Pi branding is now reflected across the README, dashboard header, and user-facing documentation while keeping deployed `train-recorder` paths and unit names for compatibility.
 - Documentation updated after the v1.4.0 release to align release notes, roadmap, install dependencies, architecture notes, hardware notes, and agent handoff context with the current product state.
 - `validate_deploy.sh` now warns when `RuntimeWatchdogSec` is disabled so watchdog-adopting sites surface that drift during routine validation.
-- `wifi_check.py --remedy` now supports opt-in reboot after repeated core connectivity failures, while latching the reboot path until a successful later check clears it.
+- `wifi_check.py --remedy` now supports opt-in reboot after both recovery stages, cooldown and repeated confirmed connectivity losses. A saved latch blocks further reboots until a successful check.
 - The documented and example `161.265` RTLSDR-Airband SNR squelch setting now uses `15` after additional false-open soak tuning.
 
 ## v1.4.0 - 2026-06-18

@@ -67,12 +67,13 @@ Keep the proven RTLSDR-Airband, PulseAudio, SOX, RAM disk and rclone pipeline, h
 
 ### v1.5.0 — Unattended reliability
 
-1. Separate gateway ICMP warnings, DNS retries and isolated dashboard or OneDrive failures from confirmed network loss. Recover missing Wi-Fi or IP connectivity gradually with cooldowns and verification. Keep reboots opt-in and latched.
-2. Keep a bounded incident timeline across boots with network loss, remedies, service failures, USB/SDR trouble, sync failures, stream interruptions, power and restart evidence. Minimize SD writes and exclude secrets.
-3. Show model, revision, temperature, current and since-boot throttling and undervoltage, signal, RAM, swap, disk and USB errors, watchdog configuration and boot evidence in doctor, diagnostics and dashboard.
-4. Track Broadcastify separately from process health using connection and loss messages, reconnect attempts, latest timestamps and estimated 24-hour downtime and availability with explicit gaps.
-5. Surface incidents on the dashboard. Validate watchdog configuration without deliberately interrupting production. Soak-test on site and reserve destructive restart-limit and watchdog tests for accessible test hardware.
-6. Prioritize independent offline detection next. A frozen host cannot send its own alert. Select an external observer and notification channel with the operator before enabling outbound reporting.
+Deployed for soak testing in `9d97b3d`. The release tag is pending [validation](RELEASE.md#v150-validation-before-tagging).
+
+- Staged network recovery now separates confirmed connectivity losses from application failures and isolated gateway warnings. Reboot remains opt-in.
+- The history timer saves a bounded incident timeline across boots. Doctor, diagnostics and the dashboard report Pi hardware, watchdog evidence and estimated single-stream connectivity with unknown time.
+- The remaining work is to review the production soak. Reserve disruptive watchdog and restart-limit tests for accessible test hardware.
+
+Independent offline alerts remain a follow-up. A frozen recorder cannot report its own outage. Select an external observer and notification channel before enabling outbound reporting.
 
 ### v1.6.0 — Operator dashboard
 

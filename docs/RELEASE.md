@@ -75,6 +75,17 @@ Use this checklist before tagging a public release.
 
 10. Create the GitHub release from the tag. Include the tested hardware/OS summary, important validation notes, and any known limitations.
 
+## v1.5.0 validation before tagging
+
+The reliability changes in `9d97b3d` entered production soak testing on 2026-12-29. All 38 tests passed locally and on the Pi at deployment. The dashboard restarted while RTLSDR-Airband and both VOX processes retained their PIDs. Doctor reported zero failures and warnings. The next scheduled network check passed all five probes with no actions.
+
+Before tagging, review the proposed seven-day soak alongside the standard checks above.
+
+- Check both recording channels, sync runs and any unexplained boots or recovery actions. The default snapshot window is one day, so review it during the soak.
+- Verify that `reliability.stream.as_of` advances after a history run. Compare unknown time with observed availability and review recent events for connection losses.
+- Confirm `wifi-check.json` shows the expected recovery stage and loss count. Review the isolated ping, cooldown and reboot tests without interrupting the production network.
+- Check the diagnostics archive for `configs/incidents.json` and review sensitive data before sharing. Record any gaps in the [incident evidence](OPERATIONS.md#incident-evidence-and-stream-estimates).
+
 ## Current Known Installs
 
 - Original production Pi: upgraded production SOX/PulseAudio architecture, templated `vox@...` services, rclone sync, cleanup, and health timers.

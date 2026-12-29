@@ -40,6 +40,12 @@ Status: fresh install validated on Raspberry Pi OS Trixie and used for current p
 | Network | Built-in Wifi |
 | Notes | Installed from project docs, recorded transmissions, rclone-synced recordings, served the branded dashboard/history view, ran the Wi-Fi/network timer, validated the `161.265` SNR squelch setting at `15`, enabled the host watchdog, and smoke-tested the conservative PulseAudio/RTLSDR-Airband restart policy. |
 
+### v1.5.0 deployment observations
+
+The replacement recorder reported Raspberry Pi 3 Model B Rev 1.2 (revision `a22082`) and an active watchdog with a 30-second timeout. The earlier installation inventories describe their respective builds. Verify accessories and storage separately after a board swap.
+
+Use [doctor and the incident timeline](OPERATIONS.md#investigating-an-outage) to capture the board revision, boot time, temperature, Wi-Fi signal, RAM and swap usage, power flags and watchdog state. Record the readings before power cycling when possible. Since-boot flags cannot describe the previous boot.
+
 ## Recommended Hardware Information to Capture
 
 For each deployment, record:
