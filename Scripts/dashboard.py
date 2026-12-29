@@ -9,6 +9,7 @@ import time
 from functools import lru_cache
 from importlib.metadata import version
 from pathlib import Path
+from threading import Lock
 
 from flask import Flask, jsonify, render_template
 
@@ -19,6 +20,7 @@ import status_json
 app = Flask(__name__, root_path=str(Path(__file__).resolve().parent))
 
 DASHBOARD_STATUS_CACHE_SECONDS = float(os.environ.get("DASHBOARD_STATUS_CACHE_SECONDS", "10"))
+_COLLECT_LOCK = Lock()
 _STATUS_CACHE: dict[str, object] = {
     "expires_at": 0.0,
     "payload": None,
@@ -37,24 +39,38 @@ def software_versions():
 
 
 def dashboard_status(force: bool = False) -> dict:
+    # Flask serves concurrent requests. Collapse a burst into one collection.
+    with _COLLECT_LOCK:
+        return _cached_status(force)
+
+
+def _cached_status(force):
     now = time.monotonic()
     cached = _STATUS_CACHE.get("payload")
     expires_at = float(_STATUS_CACHE.get("expires_at", 0.0))
     if not force and isinstance(cached, dict) and now < expires_at:
         return dict(cached)
 
-    payload = status_json.collect_status()
+    payload = status_json.collect_status(dashboard=True)
     payload["site"] = os.environ.get("DASHBOARD_SITE_NAME") or payload.get("host")
     payload["software"] = software_versions()
     payload["history"] = status_history.read_payload()
+    history = payload["history"]["summary"]
+    enabled = any(t["name"] == "train-recorder-status-history.timer" and t["ok"] for t in payload["timers"])
+    if (enabled or history.get("latest_generated_at")) and not status_json.fresh_timestamp(history.get("latest_generated_at")):
+        status_json.add_check(payload["checks"], "History", "warn", False, "History sample missing or older than 15 minutes")
+        payload["summary"]["warnings"] += 1
+        payload["summary"]["checks"] = len(payload["checks"])
+        if payload["overall"] == "ok":
+            payload["overall"] = "warn"
     _STATUS_CACHE["payload"] = payload
-    _STATUS_CACHE["expires_at"] = now + max(0.0, DASHBOARD_STATUS_CACHE_SECONDS)
+    _STATUS_CACHE["expires_at"] = time.monotonic() + max(0.0, DASHBOARD_STATUS_CACHE_SECONDS)
     return dict(payload)
 
 
 def render_page() -> str:
     with app.app_context():
-        return render_template("dashboard.html", overall=dashboard_status()["overall"])
+        return render_template("dashboard.html")
 
 
 @app.route("/api/trends")
@@ -65,6 +81,14 @@ def api_trends():
 @app.route("/")
 def index() -> str:
     return render_page()
+
+
+@app.route("/api/overview")
+def api_overview():
+    payload = dashboard_status()
+    # Charts load their own samples on demand. Keep /api/status compatible.
+    payload["history"] = {key: value for key, value in payload["history"].items() if key != "snapshots"}
+    return jsonify(payload)
 
 
 @app.route("/api/status")

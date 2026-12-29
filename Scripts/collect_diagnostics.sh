@@ -190,6 +190,7 @@ copy_file /etc/systemd/system/pulseaudio.service configs/pulseaudio.service
 copy_file /etc/systemd/system/rtl_airband.service configs/rtl_airband.service
 copy_file /var/lib/train-recorder/wifi-check.json configs/wifi-check.json
 copy_file /var/lib/train-recorder/incidents.json configs/incidents.json
+copy_file /var/lib/train-recorder/hourly-history.json configs/hourly-history.json
 copy_file /var/lib/train-recorder/status-history.json configs/status-history.json
 copy_redacted /usr/local/etc/raspiBackup.conf configs/raspiBackup.conf.redacted
 

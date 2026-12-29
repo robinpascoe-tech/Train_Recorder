@@ -147,15 +147,26 @@ class DashboardTests(unittest.TestCase):
         }
         self.history_payload = {"retention_hours": 24, "summary": {"snapshots": 1}}
 
-    def test_render_page_escapes_initial_overall_text(self):
-        payload = dict(self.status_payload)
-        payload["overall"] = '<script>alert("x")</script>'
-        with mock.patch.object(dashboard.status_json, "collect_status", return_value=payload):
+    def test_shell_never_waits_for_status(self):
+        with mock.patch.object(dashboard, "dashboard_status") as collect:
             html = dashboard.render_page()
-
+        collect.assert_not_called()
         self.assertIn(">Loading</span>", html)
-        self.assertIn("&lt;script&gt;alert", html)
-        self.assertNotIn('<script>alert("x")</script>', html)
+        self.assertIn("Checking", html)
+
+    def test_concurrent_requests_collect_once_and_warn_on_stale_history(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        payload = dict(self.status_payload, overall="ok")
+        history = {"summary": {"latest_generated_at": "2000-01-01T00:00:00Z"}, "snapshots": [{}]}
+        with mock.patch.object(dashboard.status_json, "collect_status", return_value=payload) as collect, mock.patch.object(dashboard.status_history, "read_payload", return_value=history):
+            with ThreadPoolExecutor(4) as pool:
+                results = list(pool.map(lambda _: dashboard.dashboard_status(), range(8)))
+            client = dashboard.app.test_client()
+            self.assertNotIn("snapshots", client.get("/api/overview").get_json()["history"])
+            self.assertIn("snapshots", client.get("/api/status").get_json()["history"])
+        self.assertEqual(collect.call_count, 1)
+        self.assertTrue(all(d["overall"] == "warn" for d in results))
 
     def test_dashboard_serves_local_assets_and_read_only_trends(self):
         client = dashboard.app.test_client()
@@ -207,7 +218,7 @@ class DashboardTests(unittest.TestCase):
                 "read_payload",
                 return_value=self.history_payload,
             ),
-            mock.patch.object(dashboard.time, "monotonic", side_effect=[100.0, 100.0]),
+            mock.patch.object(dashboard.time, "monotonic", return_value=100.0),
         ):
             dashboard._STATUS_CACHE["payload"] = None
             dashboard._STATUS_CACHE["expires_at"] = 0.0

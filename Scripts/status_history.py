@@ -50,7 +50,7 @@ def compact_snapshot(status: dict[str, Any]) -> dict[str, Any]:
         "warnings": status.get("summary", {}).get("warnings", 0),
         "sync_age_seconds": (status.get("events", {}).get("sync") or {}).get("age_seconds"),
         "health_age_seconds": (status.get("events", {}).get("health") or {}).get("age_seconds"),
-        "wifi_check_overall": latest_network.get("overall") if latest_network.get("available") else None,
+        "wifi_check_overall": latest_network.get("overall") if latest_network.get("available") and not latest_network.get("stale") else None,
         "pending_recordings": status.get("storage", {}).get("pending_recordings", {}).get("count", 0),
         "pending_bytes": status.get("storage", {}).get("pending_recordings", {}).get("total_bytes", 0),
         "clipping_count": status.get("clipping", {}).get("count", 0),

@@ -85,7 +85,7 @@ function channel(c, i) {
   const label = c.display_name || "Channel " + String(i + 1).padStart(2, "0");
   head.append(
     el("div", label, c.display_name ? "channel-name" : "label"),
-    el("span", healthy ? "Active" : "Check audio", healthy ? "pill ok" : "pill fail"),
+    el("span", healthy ? "Monitoring" : c.service?.ok ? "Check audio" : "Offline", healthy ? "pill ok" : "pill fail"),
   );
   const stats = el("div", null, "stats");
   const saves = c.recent_recordings?.hourly_saves;
@@ -339,7 +339,7 @@ function render(d) {
     metric(
       "network",
       "Network",
-      Date.parse(d.generated_at) - Date.parse(net.generated_at) > 900000
+      net.stale || Date.parse(d.generated_at) - Date.parse(net.generated_at) > 900000
         ? "Stale"
         : statuses[net.overall] || "Unchecked",
       h.signal_dbm == null ? d.network.wifi_ssid || "No signal data" : h.signal_dbm + " dBm · Wi-Fi",
@@ -489,7 +489,7 @@ async function refresh() {
   if ($("refresh").disabled) return;
   $("refresh").disabled = true;
   try {
-    render(await getJSON("/api/status"));
+    render(await getJSON("/api/overview"));
     $("error").hidden = true;
   } catch {
     $("overall").className = "pill warn";
