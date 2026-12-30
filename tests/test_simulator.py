@@ -7,6 +7,15 @@ dashboard = load_script_module("Scripts/dashboard.py", "live")
 
 
 class SimulatorTests(unittest.TestCase):
+    def test_dashboard_and_simulator_serve_the_brand_icon(self):
+        for app in (dashboard.app, demo.create_app()):
+            with self.subTest(app=app.name):
+                client = app.test_client()
+                self.assertIn(b'rel="icon" href="/static/railwave-pi.ico"', client.get("/").data)
+                with client.get("/static/railwave-pi.ico") as icon:
+                    self.assertEqual(icon.status_code, 200)
+                    self.assertTrue(icon.data.startswith(b"\x00\x00\x01\x00"))
+
     def test_controls_only_in_demo(self):
         live = dashboard.app.test_client()
         self.assertNotIn(b"/simulate", live.get("/").data)

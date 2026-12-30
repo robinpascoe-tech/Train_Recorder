@@ -195,7 +195,7 @@ section "Dashboard"
 if dashboard_enabled; then
   run_required "train-recorder-dashboard.service active" service_active train-recorder-dashboard.service
   run_required "dashboard HTML responds" http_ok "$DASHBOARD_URL/"
-  for endpoint in api/overview api/trends static/dashboard.css static/dashboard.js static/favicon.svg static/railwave-pi-logo.png; do
+  for endpoint in api/overview api/trends static/dashboard.css static/dashboard.js static/railwave-pi.ico static/railwave-pi-logo.png; do
     run_required "dashboard $endpoint responds" http_ok "$DASHBOARD_URL/$endpoint"
   done
   run_required "dashboard API responds" http_ok "$DASHBOARD_URL/api/status"
