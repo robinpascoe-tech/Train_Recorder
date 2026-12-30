@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import tempfile
 from datetime import datetime, timedelta, timezone
@@ -22,8 +23,9 @@ DEFAULT_RETENTION_HOURS = int(os.environ.get("STATUS_HISTORY_RETENTION_HOURS", "
 
 def parse_time(value: str) -> datetime | None:
     try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except (TypeError, ValueError):
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return parsed if parsed.tzinfo else None
+    except (AttributeError, TypeError, ValueError):
         return None
 
 
@@ -64,19 +66,22 @@ def load_history(path: Path = HISTORY_FILE) -> list[dict[str, Any]]:
         return []
     try:
         data = json.loads(path.read_text())
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError, RecursionError):
         return []
     if isinstance(data, dict):
         data = data.get("snapshots", [])
+    if not isinstance(data, list):
+        return []
     return [item for item in data if isinstance(item, dict)]
 
 
 def prune_history(snapshots: list[dict[str, Any]], retention_hours: int) -> list[dict[str, Any]]:
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=retention_hours)
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(hours=retention_hours)
     kept: list[dict[str, Any]] = []
     for item in snapshots:
         generated = parse_time(str(item.get("generated_at", "")))
-        if generated and generated >= cutoff:
+        if generated and cutoff <= generated <= now and all(type(item.get(k, 0)) is int for k in ("pending_recordings", "clipping_count")):
             kept.append(item)
     return kept
 
@@ -88,12 +93,17 @@ def write_history(snapshots: list[dict[str, Any]], path: Path = HISTORY_FILE, re
         "retention_hours": retention_hours,
         "snapshots": snapshots,
     }
-    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as tmp:
-        json.dump(payload, tmp, indent=2, sort_keys=True)
-        tmp.write("\n")
-        tmp_path = Path(tmp.name)
-    tmp_path.replace(path)
-    path.chmod(0o644)
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as tmp:
+            tmp_path = Path(tmp.name)
+            json.dump(payload, tmp, indent=2, sort_keys=True)
+            tmp.write("\n")
+        tmp_path.chmod(0o644)
+        tmp_path.replace(path)
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
 
 
 def summarize(snapshots: list[dict[str, Any]]) -> dict[str, Any]:
@@ -133,6 +143,29 @@ HOURLY_FILE = STATE_DIR / "hourly-history.json"
 SAVES_FILE = STATE_DIR / "recording-hours.json"
 
 
+def number(value):
+    return (type(value) is int and value.bit_length() <= 63) or (type(value) is float and math.isfinite(value))
+
+
+def valid_hour(row, field):
+    epoch = row.get("epoch")
+    values = row.get(field)
+    if type(epoch) is not int or epoch % 3600 or not isinstance(values, dict):
+        return False
+    for pair in values.values():
+        if not isinstance(pair, list) or len(pair) != 2 or not all(number(n) for n in pair):
+            return False
+        if field == "channels":
+            count, last = pair
+            if type(count) is not int or count < 0:
+                return False
+            if (count == 0 and last != 0) or (count > 0 and not epoch <= last < epoch + 3600):
+                return False
+        elif type(pair[1]) is not int or pair[1] <= 0:
+            return False
+    return field == "channels" or (type(row.get("samples")) is int and row["samples"] > 0)
+
+
 def recording_hours(recordings, *, persist=False, now=None):
     """Merge deduplicated journal epochs with the last timer checkpoint.
 
@@ -141,7 +174,7 @@ def recording_hours(recordings, *, persist=False, now=None):
     No recording paths, filenames or individual event lists are persisted.
     """
     current = int(now if now is not None else datetime.now(timezone.utc).timestamp()) // 3600 * 3600
-    saved = load_history(SAVES_FILE)
+    saved = [row for row in load_history(SAVES_FILE) if valid_hour(row, "channels")]
     rows = {item["epoch"]: item for item in saved if current - 720 * 3600 < item.get("epoch", 0) <= current}
     changed = len(rows) != len(saved)
     for name, times in recordings.items():
@@ -159,7 +192,8 @@ def recording_hours(recordings, *, persist=False, now=None):
         if name not in current_values:
             current_values[name] = [0, 0]
             changed = True
-    if persist and changed:
+    # A Pi can start with a stale clock. Keep the newer checkpoint intact until time catches up.
+    if persist and changed and not any(row["epoch"] > current for row in saved):
         write_history([rows[k] for k in sorted(rows)], SAVES_FILE, retention_hours=720)
     return {hour: {name: pair[0] for name, pair in row["channels"].items()} for hour, row in rows.items()}
 
@@ -188,9 +222,10 @@ def aggregate_hours(snapshots):
         if snap.get("wifi_check_overall") in ("ok", "warn", "fail"):
             values["network_ok"] = snap["wifi_check_overall"] == "ok"
         values["clipping_ok"] = snap.get("clipping_ok")
-        values.update(snap.get("services_ok", {}))
+        if isinstance(snap.get("services_ok"), dict):
+            values.update(snap["services_ok"])
         for key, value in values.items():
-            if value is None:
+            if not isinstance(value, bool) and not number(value):
                 continue
             pair = row["metrics"].setdefault(key, [0, 0])
             pair[0] += value
@@ -198,18 +233,18 @@ def aggregate_hours(snapshots):
     return hours
 
 
-def trend_hours(snapshots, persist=False):
+def trend_hours(snapshots, persist=False, *, now=None):
     # Archive completed hours once. Never rewrite an old hour with just
     # the tail still present in the rolling snapshot file.
-    now = int(datetime.now(timezone.utc).timestamp()) // 3600 * 3600
-    saved = load_history(HOURLY_FILE)
+    now = int(now if now is not None else datetime.now(timezone.utc).timestamp()) // 3600 * 3600
+    saved = [row for row in load_history(HOURLY_FILE) if valid_hour(row, "metrics")]
     hours = {row["epoch"]: row for row in saved if now - 720 * 3600 < row.get("epoch", 0) < now}
     recent = aggregate_hours(snapshots)
     for hour, row in recent.items():
         if now - 720 * 3600 < hour < now:
             hours.setdefault(hour, row)
     complete = [hours[key] for key in sorted(hours)]
-    if persist and complete != saved:
+    if persist and complete != saved and not any(row["epoch"] >= now for row in saved):
         write_history(complete, HOURLY_FILE, retention_hours=720)
     return complete + ([recent[now]] if now in recent else [])
 
