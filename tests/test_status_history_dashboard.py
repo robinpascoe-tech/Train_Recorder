@@ -1,6 +1,8 @@
 import json
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
@@ -39,6 +41,53 @@ class StatusHistoryTests(unittest.TestCase):
         self.assertEqual(snapshot["operational_overall"], "fail")
         self.assertEqual(snapshot["clipping_count"], 12)
         self.assertFalse(snapshot["clipping_ok"])
+
+    def test_snapshot_feeds_hardware_and_service_trends(self):
+        sample = status_history.compact_snapshot(
+            {
+                "generated_at": "2026-12-29T09:57:00+00:00",
+                "reliability": {"hardware": {"temperature_c": 44.1, "signal_dbm": -50}},
+                "services": [{"name": "rtl_airband.service", "ok": True}],
+                "channels": [{"service": {"name": "vox@a.service", "ok": False}}],
+            }
+        )
+        metrics = next(iter(status_history.aggregate_hours([sample]).values()))["metrics"]
+        self.assertEqual(metrics["temperature_c"], [44.1, 1])
+        self.assertEqual(metrics["signal_dbm"], [-50, 1])
+        self.assertEqual(metrics["rtl_airband.service"], [1, 1])
+        self.assertEqual(metrics["vox@a.service"], [0, 1])
+
+    def test_hourly_metrics_use_observed_counts(self):
+        hour = "2026-06-18T15:00:00+00:00"
+        snapshots = [{"generated_at": hour, "signal_dbm": -42, "services_ok": {"vox.service": True}}, {"generated_at": hour, "signal_dbm": None, "services_ok": {"vox.service": False}}, {"generated_at": hour, "pending_recordings": 0}]
+        row = next(iter(status_history.aggregate_hours(snapshots).values()))
+        self.assertEqual(row["samples"], 3)
+        self.assertEqual(row["metrics"], {"signal_dbm": [-42, 1], "vox.service": [1, 2], "pending_recordings": [0, 1]})
+
+    def test_hourly_archive_keeps_complete_hours_and_expires_old_ones(self):
+        now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+        snapshots = [{"generated_at": (now - timedelta(hours=h)).isoformat(), "temperature_c": 40} for h in [721, 1, 1, 0]]
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(status_history, "HOURLY_FILE", Path(folder) / "hourly.json"):
+            first = status_history.trend_hours(snapshots, persist=True)
+            self.assertEqual([r["samples"] for r in first], [2, 1])
+            self.assertEqual(len(status_history.load_history(status_history.HOURLY_FILE)), 1)
+            with mock.patch.object(status_history, "write_history") as write:
+                self.assertEqual(status_history.trend_hours(snapshots[-2:], persist=True), first)
+                write.assert_not_called()
+
+    def test_save_totals_survive_repeated_windows_rotation_and_reboot(self):
+        now = 3600 * 1000
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(status_history, "SAVES_FILE", Path(folder) / "saves.json"):
+            old = {"a": [now - 720 * 3600, now - 3, now - 2, now - 1], "b": []}
+            status_history.recording_hours(old, persist=True, now=now - 1)
+            first = status_history.recording_hours({"a": [now - 1, now + 1], "b": []}, persist=True, now=now + 2)
+            self.assertEqual(first[now - 3600]["a"], 3)
+            self.assertEqual(first[now], {"a": 1, "b": 0})
+            self.assertNotIn(now - 720 * 3600, first)
+            preview = status_history.recording_hours({"a": [now + 5]}, now=now + 6)
+            self.assertEqual(preview[now]["a"], 2)
+            self.assertEqual(status_history.recording_hours({}, now=now + 6), first)
+            self.assertEqual(status_history.recording_hours({}, now=now + 720 * 3600), {})
 
     def test_summarize_reports_latest_and_trends(self):
         now = datetime.now(timezone.utc)
@@ -112,15 +161,39 @@ class DashboardTests(unittest.TestCase):
         }
         self.history_payload = {"retention_hours": 24, "summary": {"snapshots": 1}}
 
-    def test_render_page_escapes_initial_overall_text(self):
-        payload = dict(self.status_payload)
-        payload["overall"] = '<script>alert("x")</script>'
-        with mock.patch.object(dashboard.status_json, "collect_status", return_value=payload):
+    def test_shell_never_waits_for_status(self):
+        with mock.patch.object(dashboard, "dashboard_status") as collect:
             html = dashboard.render_page()
-
+        collect.assert_not_called()
         self.assertIn(">Loading</span>", html)
-        self.assertIn("&lt;script&gt;alert", html)
-        self.assertNotIn('<script>alert("x")</script>', html)
+        self.assertIn("Checking", html)
+
+    def test_concurrent_requests_collect_once_and_warn_on_stale_history(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        payload = dict(self.status_payload, overall="ok")
+        history = {"summary": {"latest_generated_at": "2000-01-01T00:00:00Z"}, "snapshots": [{}]}
+        with mock.patch.object(dashboard.status_json, "collect_status", return_value=payload) as collect, mock.patch.object(dashboard.status_history, "read_payload", return_value=history):
+            with ThreadPoolExecutor(4) as pool:
+                results = list(pool.map(lambda _: dashboard.dashboard_status(), range(8)))
+            client = dashboard.app.test_client()
+            self.assertNotIn("snapshots", client.get("/api/overview").get_json()["history"])
+            self.assertIn("snapshots", client.get("/api/status").get_json()["history"])
+        self.assertEqual(collect.call_count, 1)
+        self.assertTrue(all(d["overall"] == "warn" for d in results))
+
+    def test_dashboard_serves_local_assets_and_read_only_trends(self):
+        client = dashboard.app.test_client()
+        with mock.patch.object(dashboard, "dashboard_status", return_value=self.status_payload):
+            page = client.get("/").get_data(as_text=True)
+        for asset in ("/static/dashboard.css", "/static/dashboard.js", "/static/railwave-pi-logo.png"):
+            self.assertIn(asset, page)
+            with client.get(asset) as response:
+                self.assertEqual(response.status_code, 200)
+        with mock.patch.object(status_history, "load_history", return_value=[]), mock.patch.object(status_history, "write_history") as write:
+            self.assertEqual(client.get("/api/trends").get_json(), [])
+            self.assertEqual(client.post("/api/trends").status_code, 405)
+            write.assert_not_called()
 
     def test_api_status_and_history_return_expected_payloads(self):
         with (
@@ -159,7 +232,7 @@ class DashboardTests(unittest.TestCase):
                 "read_payload",
                 return_value=self.history_payload,
             ),
-            mock.patch.object(dashboard.time, "monotonic", side_effect=[100.0, 100.0]),
+            mock.patch.object(dashboard.time, "monotonic", return_value=100.0),
         ):
             dashboard._STATUS_CACHE["payload"] = None
             dashboard._STATUS_CACHE["expires_at"] = 0.0

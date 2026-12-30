@@ -27,6 +27,12 @@ Run `sudo /opt/train-recorder/Scripts/site_config.sh doctor` for hardware, watch
 
 The [network check](docs/OPERATIONS.md#wi-fi-and-network-check) defaults to monitoring only. Even with recovery enabled, an isolated gateway ping timeout only raises a warning. Use `sudo /opt/train-recorder/Scripts/wifi_check.py --json --no-write-state` to investigate without changing recovery state.
 
+## Operator dashboard · v1.6.0 development
+
+[Light preview](docs/assets/dashboard-overview.png) · [Dark preview](docs/assets/dashboard-dark.png) · [Mobile preview](docs/assets/dashboard-mobile.png) · [Operator guide](docs/OPERATIONS.md#v160-dashboard-preview)
+
+This branch adds a responsive, read-only dashboard with per-channel recording counts, up to 30 days of trends and a Diagnostics view. Display preferences live in the browser. Configure site identity and optional channel labels in `site.yaml`. Existing configurations work without changes. The dashboard runs locally on the trusted LAN and uses no external chart service.
+
 ## Repository Layout
 
 ```text
@@ -48,6 +54,8 @@ Scripts/
   reliability.py             Hardware probes, incident labels and stream estimates.
   recording_diagnostics.py   Read-only recent MP3 sample diagnostics for tuning.
   dashboard.py               Optional read-only Flask status dashboard.
+  templates/dashboard.html   Page shell for Overview, Trends and Diagnostics.
+  static/                    Dashboard styles, JavaScript and RailWave Pi logo.
   wifi_check.py              Optional Wi-Fi/network health check with conservative remedy mode.
   validate_deploy.sh         Read-only post-deploy validation checklist.
   collect_diagnostics.sh     Sanitized troubleshooting bundle collector.
@@ -184,7 +192,7 @@ The Python test suite now covers `site_config.py`, `status_json.py`, `wifi_check
 
 Failure-oriented tests now cover `site_config.py apply` paths for missing runtime directories, partial file-copy failures, `systemctl` failures, stale non-file targets, and restore-note output after backups are created.
 
-GitHub Actions runs shell syntax/ShellCheck, Python unit tests, and Ruff lint/format checks on pushes to `main` and pull requests. To run the same checks on a Linux host:
+GitHub Actions runs shell syntax/ShellCheck, Python unit tests, Chromium dashboard tests and Ruff lint/format checks on pushes to `main` and pull requests. To run the same checks on a Linux host:
 
 ```bash
 bash -n Scripts/*.sh
@@ -193,6 +201,14 @@ python3 -m pip install Flask PyYAML
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p 'test_*.py' -v
 ruff check Scripts tests
 ruff format --check Scripts tests
+```
+
+Run browser checks in a development environment with Flask installed. Playwright and Chromium are test dependencies only. The tests intercept HTTP requests and use simulated status data.
+
+```bash
+python3 -m pip install playwright
+python3 -m playwright install chromium --only-shell
+python3 tests/dashboard_browser.py
 ```
 
 `SC1090` and `SC1091` are excluded because several scripts intentionally source runtime env files from `/etc/train-recorder`.
@@ -205,6 +221,8 @@ Useful variables:
 | `OUTPUT_ROOT` | `/home/pi/Recordings` | Root folder for dated recording directories. |
 | `TEMP_DIR` | `/mnt/ramdisk` | Temporary recording location. |
 | `PULSE_SERVER` | `unix:/run/pulse/native` | PulseAudio server socket used by health checks. |
+| `SITE_NAME`, `SITE_LOCATION`, `SITE_DESCRIPTION` | Optional | Dashboard identity generated from the corresponding fields under `site`. |
+| `DASHBOARD_SITE_NAME` | Unset | Dashboard service environment override for the site heading. |
 | `VOX_CHANNELS` | `freq160545,freq161265` | Comma-separated channel env names used by install/start helpers. |
 | `SOX_VOLUME` | `4` | SOX input gain applied before silence detection and MP3 encoding; may be overridden in a channel env file. |
 | `MIN_BYTES` | `700` | Discard files smaller than this threshold. |
@@ -230,6 +248,7 @@ Channel environment files also support:
 
 | Variable | Purpose |
 | --- | --- |
+| `CHANNEL_DISPLAY_NAME` | Optional dashboard label generated from a channel’s `display_name` in `site.yaml`. |
 | `FREQUENCY_MHZ` | Human-readable channel frequency for reports. |
 | `HEALTH_CHECK_RECENT_SAVE` | Enables or disables recent-save health warnings for that channel. |
 | `MAX_SAVE_AGE_MINUTES` | Recent-save lookback window for that channel. |
