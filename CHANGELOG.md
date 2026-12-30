@@ -8,6 +8,10 @@ This project follows a practical release process. Changes before the first publi
 
 ### v1.6.0 dashboard development
 
+- Added a loopback dashboard simulator with one to four channels, 30 days of traffic and interactive fault and recovery scenarios.
+- Added daily totals, today and yesterday comparisons, busiest hour, weekday heatmap, recent incident filters, hourly and event CSV downloads, fullscreen monitor mode and a favicon.
+- Protected hourly checkpoints during clock rollback and interrupted writes. Added archive endurance and recovery tests, expanded Chromium coverage and enabled CI on development branch pushes.
+
 - Redesigned the read-only dashboard with the RailWave Pi logo, responsive channel cards, hourly activity, Trends and Diagnostics. Added per-browser themes and manual or automatic refresh.
 - Added optional site location, site description and channel display names to the wizard and generated settings. Recording paths, file suffixes and service identifiers stay unchanged.
 - Added 30-day hourly sample and recording archives, including separate handling of missing observations, and included both archives in diagnostics.

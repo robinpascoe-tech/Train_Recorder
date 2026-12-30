@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - develop/v1.6.0
   pull_request:
 
 jobs:
@@ -21,7 +22,7 @@ jobs:
           sudo apt-get install -y shellcheck
 
       - name: Check shell syntax
-        run: bash -n Scripts/*.sh
+        run: for script in Scripts/*.sh; do bash -n "$script" || exit 1; done
 
       - name: Run ShellCheck
         run: shellcheck --severity=error --external-sources --exclude=SC1090,SC1091 Scripts/*.sh

@@ -69,7 +69,9 @@ The dashboard serves its HTML shell without waiting for recorder probes. Concurr
 | `/api/history` | Snapshot history and summary. |
 | `/api/trends` | Hourly metrics as sum and sample-count pairs, plus per-channel save totals where available. |
 
-The history timer is the only scheduled writer of the [hourly archives](OPERATIONS.md#dashboard-history). Counts use the channel identifier and UTC hour. Each repeated journal scan advances counts only past the latest saved timestamp for that channel and hour. Browsers render timestamps in local time. The overview merges newer observations in memory.
+The [development simulator](../README.md#dashboard-simulator) is a separate loopback application. Only that process registers the scenario form and its POST handler. The deployed dashboard computes daily summaries, heatmaps and downloads in the browser using the existing overview and trend responses.
+
+The history timer is the only scheduled writer of the [hourly archives](OPERATIONS.md#dashboard-history). Counts use the channel identifier and UTC hour. Each repeated journal scan advances counts only past the latest saved timestamp for that channel and hour. Browsers render timestamps in local time. The overview merges newer observations in memory. The timer validates hourly rows and replaces files atomically. If a clock rollback puts saved hours ahead of the current window, it defers replacing the affected hourly archive until the clock catches up. A corrupt file can leave gaps beyond the remaining journal or snapshot window.
 
 `wifi_check.py` stores the latest probes, last failure and recovery state in `/var/lib/train-recorder/wifi-check.json`. The optional Wi-Fi timer defaults to check-only mode. The recovery decision uses `remedy.loss_count` separately from the general `summary.consecutive_failures` counter. See [Wi-Fi and network check](OPERATIONS.md#wi-fi-and-network-check) for the conditions that permit a reconnect or reboot.
 

@@ -81,13 +81,14 @@ Implemented on `develop/v1.6.0` and pending field validation. See the [dashboard
 
 - **Phase 1 completed.** Batched status queries, shared cache, immediate page shell, lighter refresh responses, stale monitoring checks, persistent channel activity, deployment checks, diagnostics archives and automated Chromium coverage.
 - **Phase 2 completed.** Configurable site identity and channel labels, software inventory, light and dark themes, system appearance and configurable refresh. Channel states indicate monitoring, quiet periods, recent saves and faults. [SOX buffering tests](HARDWARE.md#v160-activity-indicator-investigation) ruled out file growth as a reliable live indicator.
+- **Phase 2.5 completed locally.** Added the [offline simulator](../README.md#dashboard-simulator), synthetic failure and recovery exercises, archive endurance tests, daily summaries, busiest hour, weekday heatmap, recent event filtering, CSV downloads, monitor mode and a favicon.
 - **Phase 3 pending.** Staged Pi and simulated history checks passed. Validate the upgrade, real reboot persistence, sustained performance and recording continuity using the [release checklist](RELEASE.md#v160-validation-before-tagging). Keep the dashboard private and read-only.
 
 Full desired-state comparison remains available through `site_config.sh diff`. Consider authenticated proxy examples in a future update.
 
 ### v1.7.0 — Recording analytics
 
-Build on the hourly save counts already available in v1.6.0. Investigate a reliable VOX activity signal and capture duration metadata before rclone moves files. Evaluate a small SQLite store with batched writes and configurable retention for channel, time, duration, bytes, peak and RMS levels, clipping and upload outcome. Compare hourly and daily traffic, busiest periods, airtime, utilization and audio quality. Flag short bursts, stuck squelch, unusually quiet or clipped audio, activity changes and prolonged silence for operator review. Leave tuning manual.
+Build on the hourly save counts already available in v1.6.0. Investigate a reliable VOX activity signal and capture duration metadata before rclone moves files. Evaluate a small SQLite store with batched writes and configurable retention for channel, time, duration, bytes, peak and RMS levels, clipping and upload outcome. Extend the existing traffic summaries with airtime, utilization and audio quality. Flag short bursts, stuck squelch, unusually quiet or clipped audio, activity changes and prolonged silence for operator review. Leave tuning manual.
 
 ### v1.8.0 — Multiple sites and replacement
 

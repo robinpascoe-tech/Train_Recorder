@@ -149,11 +149,17 @@ sudo systemctl restart train-recorder-dashboard.service
 
 ### v1.6.0 dashboard preview
 
-[Desktop overview](assets/dashboard-overview.png) · [Dark theme](assets/dashboard-dark.png) · [Mobile overview](assets/dashboard-mobile.png). All use simulated data.
+[Desktop overview](assets/dashboard-overview.png) · [30-day recording patterns](assets/dashboard-trends.png) · [Dark theme](assets/dashboard-dark.png) · [Mobile overview](assets/dashboard-mobile.png). All use simulated data.
 
 - **Overview** shows the recorder, channel activity, stream, network, sync and recent incidents. Choose 6, 12 or 24 hours of recording activity. Hover, tap or focus a bar group for the logged saves in that hour. Each save represents one completed file. Log rotation, restarts and short journal lookbacks can reduce counts. A zero means a successful probe found no saves for the hour. A missing sample is unknown. The current hour is partial. The journal does not report airtime.
 - **Trends** shows 24 hours, 7 days or 30 days of channel saves, temperature, signal, pending uploads, network health, clipping and service activity. Save counts are totals. Other metrics weight each available observation equally. The charts group observations into one, six or 24 hours respectively. An active service sample indicates that systemd reported the service active at collection time. Missing hours cannot establish uptime. Groups without samples are shaded.
 - **Diagnostics** shows recent job times, stream coverage, network recovery state, storage, watchdog data, software versions and checks. The channel comparison checks configured names, monitor presence and disabled units. Use `site_config.sh diff` to compare the generated configuration with deployed files.
+
+**Recording patterns** on Trends compares today so far with yesterday and lists daily totals across the available archive, including channels since removed. Dates use the browser’s local time. The archive holds at most 720 hourly bins, so the first and last dates can be partial. An observed hour has at least one channel count. It can contain gaps or partial channel coverage. The busiest hour and weekday heatmap follow the selected period. Each cell averages combined saves for that weekday and hour, ignoring missing observations and including observed zeros. A dash indicates no observations. Scroll the table sideways on narrow screens.
+
+**Hourly CSV** downloads the selected period with UTC hour starts, sample counts, total and per-channel saves, and metric means. Boolean means are fractions from 0 to 1. Absent hours have no row and unavailable values are blank. **Events CSV** on Overview downloads the matching entries from the latest 20 incidents. Choose a category to narrow the list. Both exports run in the browser.
+
+**Enter monitor mode** in display preferences hides navigation and requests fullscreen for the current view. Press Escape or use **Exit monitor mode** to return. The compact view works even if the browser blocks fullscreen. Choose an automatic refresh interval before leaving a monitor unattended.
 
 Use the sliders button next to Refresh to choose Light, Dark or Follow system (default). Refresh choices are 15 seconds, 30 seconds (default), one minute, five minutes and manual. Preferences are saved in local browser storage when available. Hidden tabs pause automatic polling. Manual mode still loads the page and retrieves trends on opening that tab. Use Refresh to request an update. A cached response can be reused for ten seconds.
 

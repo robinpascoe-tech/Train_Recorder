@@ -182,6 +182,21 @@ sudo apt install python3-yaml
 
 If `site.yaml` already exists, the wizard loads it and uses the current values as defaults. Sensitive Broadcastify values are preserved without printing them in the prompt.
 
+## Dashboard simulator
+
+Preview the [dashboard](docs/OPERATIONS.md#v160-dashboard-preview) on a development machine with Python and Flask. From the repository root in a development virtual environment, run
+
+```bash
+python3 -m pip install Flask
+python3 Scripts/dashboard_simulator.py --channels 4
+```
+
+Open [the local simulator](http://127.0.0.1:8080). On Windows with the Python launcher, substitute `py` for `python3`. Choose one to four channels (default two), `--traffic normal`, `busy` or `quiet`, and optionally `--port 8081`. Normal traffic groups replies into bursts with quieter nights. The dashboard refreshes every 30 seconds by default.
+
+Use the simulator dropdown and **Apply** to interrupt Broadcastify, build a OneDrive backlog, lose Wi-Fi, raise CPU temperature, simulate undervoltage, disconnect the SDR, fail the first recorder or reboot. Select **Healthy** to recover. Each selection replaces the previous condition for all tabs. Reboot resets simulated uptime and preserves recording history. Stop with Ctrl+C. Restarting discards changes.
+
+The simulator binds to loopback and creates 30 days of synthetic data in memory. It shares the dashboard template and static files. It never runs recorder commands, loads site configuration or contacts external services. Its single observation per hour and simulated recovery cannot establish hardware performance or actual recovery timing.
+
 ## Development Notes
 
 The VOX recorder is intentionally parameterized with environment variables so additional channels can be added without duplicating the recording loop. `vox@.service` starts one recorder instance per channel env file while `Scripts/vox_record.sh` holds the shared behavior. Each recorder service loads `common.env` first and its channel-specific env file second, so values such as `SOX_VOLUME` can be tuned per channel.
@@ -192,10 +207,10 @@ The Python test suite now covers `site_config.py`, `status_json.py`, `wifi_check
 
 Failure-oriented tests now cover `site_config.py apply` paths for missing runtime directories, partial file-copy failures, `systemctl` failures, stale non-file targets, and restore-note output after backups are created.
 
-GitHub Actions runs shell syntax/ShellCheck, Python unit tests, Chromium dashboard tests and Ruff lint/format checks on pushes to `main` and pull requests. To run the same checks on a Linux host:
+GitHub Actions runs shell syntax/ShellCheck, Python unit tests, Chromium dashboard tests and Ruff lint/format checks on pushes to `main` and `develop/v1.6.0` and on pull requests. To run the same checks on a Linux host:
 
 ```bash
-bash -n Scripts/*.sh
+for script in Scripts/*.sh; do bash -n "$script" || exit 1; done
 shellcheck --severity=error --external-sources --exclude=SC1090,SC1091 Scripts/*.sh
 python3 -m pip install Flask PyYAML
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p 'test_*.py' -v

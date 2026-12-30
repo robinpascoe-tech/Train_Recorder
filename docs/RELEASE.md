@@ -77,7 +77,11 @@ Use this checklist before tagging a public release.
 
 ## v1.6.0 validation before tagging
 
-The development build passed staged testing on the two-channel Pi using a temporary directory and Flask’s test client. The page, static assets and four JSON endpoints returned HTTP 200. Local Chromium tests used simulated data with one through four channels. A separate four-channel simulation covered 720 hours. These checks leave the following field tests outstanding.
+For Phase 2.5, run the [local checks](../README.md#development-notes) and [simulator](../README.md#dashboard-simulator) before field testing. Confirm that changing a simulated condition updates the corresponding status, that Healthy restores it and that production serves no simulation controls. Check CSV values against the selected period and filtered events, verify mobile heatmap scrolling and exit monitor mode. Run the deploy validator with the new favicon present on the test installation.
+
+The local suite exercises a year of hourly observations in weekly batches, 720-hour retention, malformed files, interrupted replacement, concurrent readers, clock rollback and a 25-hour local day. These accelerated checks leave SD card endurance, systemd startup and real service recovery for field testing.
+
+An earlier development build passed staged testing on the two-channel Pi using a temporary directory and Flask’s test client. The page, static assets and four JSON endpoints returned HTTP 200. Local Chromium tests used simulated data with one through four channels. A separate four-channel simulation covered 720 hours. These checks leave the following field tests outstanding.
 
 - Test upgrading a v1.5.0 installation on accessible hardware. Preserve existing site settings and verify both old and new configurations before applying any changes.
 - Run the deploy validator. Check each dashboard asset, the overview, status, history and trend responses, both optional timers where enabled, and the diagnostics archive.
