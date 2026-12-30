@@ -3,6 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="/static/favicon.svg" />
     <title>RailWave Pi · Recorder</title>
     <link rel="stylesheet" href="/static/dashboard.css" />
     <script defer src="/static/dashboard.js"></script>
@@ -42,6 +43,7 @@
               </svg>
             </summary>
             <div class="preferences-panel">
+              <button id="monitor">Enter monitor mode</button>
               <label for="theme">Appearance</label>
               <select id="theme">
                 <option value="system">Follow system</option>
@@ -67,6 +69,20 @@
       </div>
     </header>
     <main class="wrap">
+      <button id="exit-monitor" hidden>Exit monitor mode</button>
+      {% if simulator %}
+      <form class="actions demo" action="/simulate" method="post">
+        <strong>Simulator · Synthetic data</strong>
+        <input type="hidden" name="token" value="{{ token }}" />
+        <select name="fault" aria-label="Simulated condition">
+          {% for key,label in faults.items() %}
+          <!-- prettier-ignore -->
+          <option value="{{ key }}" {% if key == selected %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <button>Apply</button>
+      </form>
+      {% endif %}
       <div class="title">
         <div>
           <div id="host">Rail radio monitor</div>
@@ -113,6 +129,18 @@
             </article>
             <article>
               <h2>Recent events</h2>
+              <div class="actions">
+                <select id="filter" aria-label="Filter recent events">
+                  <option value="">All categories</option>
+                  <option>Network</option>
+                  <option>Stream</option>
+                  <option>Recording</option>
+                  <option>Storage</option>
+                  <option>Hardware</option>
+                  <option>System</option>
+                </select>
+                <button id="export-events" disabled>Events CSV</button>
+              </div>
               <div id="events"></div>
             </article>
           </div>
@@ -128,6 +156,22 @@
           </select>
         </div>
         <p id="coverage"></p>
+        <article id="patterns" hidden>
+          <div class="heading actions">
+            <h2>Recording patterns</h2>
+            <button id="export-stats">Hourly CSV</button>
+          </div>
+          <div id="comparison"></div>
+          <p>
+            Daily totals use all available hours in your local time. The heatmap shows average saves per observed hour
+            in the selected period. Gaps can reduce totals.
+          </p>
+          <div id="heat"></div>
+          <details>
+            <summary>Daily totals</summary>
+            <div id="daily"></div>
+          </details>
+        </article>
         <div id="charts" class="grid"></div>
       </section>
       <section id="diagnostics" hidden><div class="grid" id="details"></div></section>

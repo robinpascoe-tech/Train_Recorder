@@ -396,6 +396,23 @@ function render(d) {
     ),
     ...hardware,
   );
+  renderEvents(incidents);
+  diagnostics(d, h, s, net);
+}
+function category(label) {
+  if (/network|wi-fi/i.test(label)) return "Network";
+  if (/stream|broadcastify|icecast/i.test(label)) return "Stream";
+  if (/recorder|pulse|sdr/i.test(label)) return "Recording";
+  if (/storage|sync|onedrive/i.test(label)) return "Storage";
+  if (/voltage|usb|throttl|temperature/i.test(label)) return "Hardware";
+  return "System";
+}
+function renderEvents(events) {
+  const filter = $("filter").value;
+  const incidents = events.filter((i) => !filter || category(i.event) === filter);
+  $("export-events").disabled = !incidents.length;
+  $("export-events").onclick = () =>
+    download("events", [["Time", "Category", "Event"], ...incidents.map((i) => [i.time, category(i.event), i.event])]);
   const scroll = $("events").scrollTop;
   $("events").replaceChildren(
     ...incidents.map((i) => {
@@ -408,10 +425,10 @@ function render(d) {
       return event;
     }),
   );
-  if (!incidents.length) $("events").append(el("p", "No incidents recorded."));
+  if (!incidents.length) $("events").append(el("p", filter ? "No matching recent events." : "No incidents recorded."));
   $("events").scrollTop = scroll;
-  diagnostics(d, h, s, net);
 }
+$("filter").onchange = () => renderEvents(current?.reliability?.incidents || []);
 
 function renderTrends() {
   if (!hours) return;
@@ -419,6 +436,7 @@ function renderTrends() {
     step = range === 24 ? 1 : range === 168 ? 6 : 24;
   const end = Math.floor((Date.parse(current?.generated_at) || Date.now()) / 3600000) + 1;
   const rows = hours.filter((r) => r.epoch / 3600 >= end - range && r.epoch / 3600 < end);
+  patterns(rows, end);
   const buckets = Array.from({ length: range / step }, (_, i) => {
     const start = end - range + i * step,
       t = new Date(start * 3600000);
@@ -507,6 +525,7 @@ async function loadTrends() {
   } catch {
     $("coverage").textContent = "History unavailable. Refresh to retry.";
     $("charts").replaceChildren();
+    $("patterns").hidden = true;
     hours = null;
   } finally {
     loadingTrends = false;
@@ -620,4 +639,132 @@ document.addEventListener("visibilitychange", () => {
     checkFreshness();
     if (Number($("interval").value)) $("refresh").click();
   }
+});
+
+function download(name, rows) {
+  function quote(value) {
+    let s = String(value ?? "");
+    if (typeof value === "string" && /^\s*[=+@-]/.test(s)) s = "'" + s;
+    return '"' + s.replaceAll('"', '""') + '"';
+  }
+  const csv = rows.map((r) => r.map(quote).join(",")).join("\r\n") + "\r\n";
+  const link = el("a");
+  link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  link.download = "railwave-" + name + ".csv";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+
+function total(r) {
+  const values = Object.values(r.saves || {}).filter(Number.isFinite);
+  return values.length ? values.reduce((a, b) => a + b, 0) : null;
+}
+
+function patterns(rows, end) {
+  $("patterns").hidden = !hours.length;
+  const names = [...new Set(rows.flatMap((r) => Object.keys(r.saves || {})))].sort();
+  const metrics = [...new Set(rows.flatMap((r) => Object.keys(r.metrics)))].sort();
+  $("export-stats").disabled = !rows.length;
+  $("export-stats").onclick = () =>
+    download("hourly", [
+      ["Hour UTC", "Samples", "Logged saves", ...names.map((n) => "Saves " + n), ...metrics.map((k) => "Mean " + k)],
+      ...rows.map((r) => [
+        new Date(r.epoch * 1000).toISOString(),
+        r.samples,
+        total(r),
+        ...names.map((n) => r.saves?.[n]),
+        ...metrics.map((k) => {
+          const pair = r.metrics[k];
+          return pair?.[1] ? pair[0] / pair[1] : null;
+        }),
+      ]),
+    ]);
+  // Calendar boundaries follow the viewer's timezone, including 23/25-hour days.
+  const days = new Map();
+  const today = new Date((end - 1) * 3600000);
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  for (const r of hours) {
+    if (r.epoch >= end * 3600 || total(r) == null) continue;
+    const key = new Date(r.epoch * 1000).toDateString();
+    const d = days.get(key) || { count: 0, n: 0 };
+    d.count += total(r);
+    d.n++;
+    days.set(key, d);
+  }
+  const description = (d) => (d ? d.count + " saves · " + d.n + "h observed" : "No data");
+  $("daily").replaceChildren(...[...days].reverse().map(([k, d]) => row(k, description(d))));
+  const cells = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => []));
+  let peak = null;
+  for (const r of rows) {
+    const count = total(r);
+    if (count == null) continue;
+    const t = new Date(r.epoch * 1000);
+    cells[(t.getDay() + 6) % 7][t.getHours()].push(count);
+    if (count > 0 && (!peak || count > peak.count)) peak = { count, t };
+  }
+  $("comparison").replaceChildren(
+    row("Today", description(days.get(today.toDateString()))),
+    row("Yesterday", description(days.get(yesterday.toDateString()))),
+    row(
+      "Busiest hour in period",
+      peak
+        ? peak.t.toLocaleString([], {
+            month: "short",
+            day: "numeric",
+            hour: "numeric",
+            minute: "2-digit",
+            timeZoneName: "short",
+          }) +
+            " · " +
+            peak.count +
+            " saves"
+        : "No logged saves",
+    ),
+  );
+  const mean = (a) => (a.length ? a.reduce((s, n) => s + n, 0) / a.length : null);
+  const max = Math.max(1, ...cells.flat().map(mean));
+  const table = el("table"),
+    head = table.insertRow();
+  table.setAttribute("aria-label", "Average recordings by weekday and local hour");
+  head.append(el("th", "Hour"));
+  for (let i = 0; i < 24; i++) head.append(el("th", String(i).padStart(2, "0")));
+  cells.forEach((day, i) => {
+    const tr = table.insertRow();
+    tr.append(el("th", ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][i]));
+    for (const values of day) {
+      const td = tr.insertCell(),
+        v = mean(values);
+      td.textContent = v == null ? "–" : String(+v.toFixed(1));
+      td.title = values.length + " observed hours";
+      if (v != null) td.style.setProperty("--intensity", Math.round(6 + (34 * v) / max) + "%");
+    }
+  });
+  $("heat").replaceChildren(table);
+}
+
+function monitor(active) {
+  document.body.classList.toggle("monitor", active);
+  $("exit-monitor").hidden = !active;
+  $("preferences").open = false;
+  if (active) $("exit-monitor").focus();
+  else $("preferences").querySelector("summary").focus();
+}
+$("monitor").onclick = async () => {
+  monitor(true);
+  try {
+    await document.documentElement.requestFullscreen?.();
+  } catch {
+    /* Keep compact view if fullscreen is unavailable. */
+  }
+};
+$("exit-monitor").onclick = () => {
+  monitor(false);
+  if (document.fullscreenElement) document.exitFullscreen();
+};
+document.addEventListener("fullscreenchange", () => {
+  if (!document.fullscreenElement) monitor(false);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("exit-monitor").hidden) $("exit-monitor").click();
 });

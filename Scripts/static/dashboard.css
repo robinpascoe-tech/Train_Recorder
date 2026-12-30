@@ -741,3 +741,77 @@ footer {
     max-width: 58px;
   }
 }
+.actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 12px 0;
+}
+.actions button,
+#monitor,
+#exit-monitor {
+  color: var(--ink);
+  background: var(--surface);
+  font-size: 13px;
+}
+.demo {
+  border-left: 4px solid var(--teal);
+  padding: 10px 16px;
+  background: var(--surface);
+}
+.demo strong {
+  margin-right: auto;
+}
+.demo select {
+  max-width: 100%;
+}
+#patterns {
+  margin-bottom: var(--gap);
+}
+#patterns .heading {
+  margin-top: 0;
+}
+#patterns summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+#heat {
+  overflow-x: auto;
+  margin-bottom: 14px;
+}
+#heat table {
+  width: 100%;
+  font-size: 12px;
+  border-spacing: 3px;
+  text-align: center;
+}
+#heat th {
+  color: var(--sub);
+  font-weight: 600;
+}
+#heat th:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--surface);
+}
+#heat td {
+  min-width: 32px;
+  padding: 5px 2px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--teal) var(--intensity, 0%), var(--surface));
+}
+.monitor header,
+.monitor footer,
+.monitor .demo {
+  display: none;
+}
+.monitor .wrap {
+  width: 96%;
+}
+#exit-monitor {
+  margin-top: 12px;
+}
+.monitor .title {
+  margin: 10px 0;
+}
