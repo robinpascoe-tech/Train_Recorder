@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import difflib
+import json
 import os
 import re
 import shutil
@@ -17,6 +18,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 
 
+SITE_FIELDS = ("name", "location", "description")
 DEFAULT_SITE = Path("/etc/train-recorder/site.yaml")
 DEFAULT_OUTPUT = Path("/tmp/train-recorder-generated")
 DEFAULT_CONFIG_DIR = Path("/etc/train-recorder")
@@ -75,6 +77,8 @@ def write_site_yaml(data, path):
     lines.append("site:")
     for key in [
         "name",
+        "location",
+        "description",
         "output_root",
         "temp_dir",
         "pulse_server",
@@ -90,7 +94,8 @@ def write_site_yaml(data, path):
         "rclone_min_age",
     ]:
         if key in site:
-            lines.append(f"  {key}: {yaml_quote(site[key])}")
+            value = json.dumps(site[key], ensure_ascii=False) if key in SITE_FIELDS else yaml_quote(site[key])
+            lines.append(f"  {key}: {value}")
 
     lines.append("")
     lines.append("sdr:")
@@ -122,6 +127,7 @@ def write_site_yaml(data, path):
         first = True
         for key in [
             "name",
+            "display_name",
             "frequency_mhz",
             "pulse_sink",
             "output_suffix",
@@ -141,7 +147,8 @@ def write_site_yaml(data, path):
                 continue
             prefix = "  - " if first else "    "
             first = False
-            lines.append(f"{prefix}{key}: {yaml_quote(channel[key])}")
+            value = json.dumps(channel[key], ensure_ascii=False) if key == "display_name" else yaml_quote(channel[key])
+            lines.append(f"{prefix}{key}: {value}")
 
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n")
@@ -162,6 +169,10 @@ def bool_value(value, default=False):
 def validate_site(data):
     if not isinstance(data, dict):
         raise SystemExit("site config must be a mapping")
+    for key in SITE_FIELDS:
+        value = data.get("site", {}).get(key)
+        if value is not None and (not isinstance(value, str) or not value.isprintable()):
+            raise SystemExit(f"site.{key} must be a single line of printable text")
     channels = data.get("channels")
     if not channels:
         raise SystemExit("site config must define at least one channel")
@@ -185,6 +196,9 @@ def validate_site(data):
         if name in names:
             raise SystemExit(f"duplicate channel name: {name}")
         names.add(name)
+        label = channel.get("display_name")
+        if label is not None and (not isinstance(label, str) or not label.isprintable()):
+            raise SystemExit(f"channel {idx} display_name must be a single line of printable text")
 
         sink = pulse_sink(channel, idx - 1)
         if sink in pulse_sinks:
@@ -321,6 +335,12 @@ def env_line(key, value):
     return f"{key}={value}"
 
 
+def display_env_line(key, label):
+    # This file is both a systemd EnvironmentFile and sourced by Bash.
+    escaped = re.sub(r'([\\$"`])', r"\\\1", label)
+    return f'{key}="{escaped}"'
+
+
 def generate_common_env(data):
     site = data.get("site", {})
     channels = ",".join(channel_name(ch) for ch in data["channels"])
@@ -339,6 +359,10 @@ def generate_common_env(data):
         env_line("CHECK_RECENT_SYNC_SUCCESS", yaml_bool(site.get("check_recent_sync_success", True))),
         env_line("MAX_SYNC_SUCCESS_AGE_MINUTES", site.get("max_sync_success_age_minutes", 30)),
     ]
+    for key in SITE_FIELDS:
+        value = (site.get(key) or "").strip()
+        if value:
+            lines.append(display_env_line("SITE_" + key.upper(), value))
     return "\n".join(lines) + "\n"
 
 
@@ -360,6 +384,9 @@ def generate_channel_env(channel, idx):
         env_line("PULSE_MONITOR", f"{sink}.monitor"),
         env_line("OUTPUT_SUFFIX", output_suffix(channel)),
     ]
+    label = (channel.get("display_name") or "").strip()
+    if label:
+        lines.append(display_env_line("CHANNEL_DISPLAY_NAME", label))
     for src, dest in [
         ("sox_volume", "SOX_VOLUME"),
         ("start_duration", "START_DURATION"),
@@ -794,6 +821,9 @@ def wizard(path):
                 bool_value(defaults.get("afc"), idx == 0),
             ),
         }
+        label = prompt("Dashboard display name (optional, - to clear)", defaults.get("display_name"))
+        if label and label != "-":
+            channel["display_name"] = label
         for key in ["sox_volume", "stream_ampfactor", "squelch_snr_threshold", "squelch_threshold", "bandwidth", "ctcss"]:
             if key in defaults:
                 channel[key] = defaults[key]
@@ -852,6 +882,10 @@ def wizard(path):
         "broadcastify": broadcastify,
         "channels": channels,
     }
+    for field in ("location", "description"):
+        value = prompt(f"Site {field} (optional, - to clear)", site_defaults.get(field))
+        if value and value != "-":
+            data["site"][field] = value
     if sdr_defaults.get("center_frequency_mhz") not in (None, ""):
         data["sdr"]["center_frequency_mhz"] = sdr_defaults["center_frequency_mhz"]
     validate_site(data)

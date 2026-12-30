@@ -38,7 +38,12 @@ def read_env_file(path: Path) -> dict[str, str]:
             continue
         key, value = line.split("=", 1)
         key = key.strip()
-        value = value.strip().strip('"').strip("'")
+        value = value.strip()
+        if key in {"CHANNEL_DISPLAY_NAME", "SITE_NAME", "SITE_LOCATION", "SITE_DESCRIPTION"} and len(value) >= 2 and value[0] == value[-1] == '"':
+            # Undo only the quoting used by display_env_line, without expansion.
+            value = re.sub(r'\\([\\$"`])', r"\1", value[1:-1])
+        else:
+            value = value.strip('"').strip("'")
         if key:
             values[key] = value
     return values
@@ -99,15 +104,17 @@ def channels_list(env: dict[str, str]) -> list[str]:
     return [item.strip() for item in env.get("VOX_CHANNELS", "").replace(",", " ").split() if item.strip()]
 
 
-def service_status(name: str) -> dict[str, Any]:
-    active = run_cmd(["systemctl", "is-active", name])
-    enabled = run_cmd(["systemctl", "is-enabled", name])
-    return {
-        "name": name,
-        "active": active["stdout"] or "unknown",
-        "enabled": enabled["stdout"] or "unknown",
-        "ok": active["stdout"] == "active",
-    }
+def service_states(names):
+    # Systemd emits one blank-line-separated property block per unit.
+    result = run_cmd(["systemctl", "show", "--no-pager", "--property=Id,ActiveState,UnitFileState", *names])
+    states = {name: {"name": name, "active": "unknown", "enabled": "unknown", "ok": False} for name in names}
+    for block in result["stdout"].split("\n\n"):
+        fields = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+        name = fields.get("Id")
+        if name in states:
+            active = fields.get("ActiveState") or "unknown"
+            states[name].update(active=active, enabled=fields.get("UnitFileState") or "unknown", ok=active == "active")
+    return states
 
 
 def command_exists(name: str) -> bool:
@@ -233,6 +240,34 @@ def pending_recordings(output_root: str) -> dict[str, Any]:
     return {"path": output_root, "count": count, "total_bytes": total, "exists": True}
 
 
+def journal_index(units, minutes):
+    # Read just the messages used by status. Manager entries identify the
+    # target service via UNIT, while service output uses _SYSTEMD_UNIT.
+    args = ["journalctl", "--since", f"{minutes} minutes ago", "--no-pager", "-o", "json", "--output-fields=MESSAGE,UNIT,_SYSTEMD_UNIT", "--grep=Saved |balancing clipped|Finished train-recorder-"]
+    for unit in sorted(set(units)):
+        args.extend(["-u", unit])
+    result = run_cmd(args, timeout=12)
+    if not result["ok"] and not (result.get("returncode") == 1 and not result["stderr"]):
+        return None
+    index = {unit: [] for unit in units}
+    for line in result["stdout"].splitlines():
+        try:
+            row = json.loads(line)
+            name = row.get("UNIT") or row.get("_SYSTEMD_UNIT")
+            message = row.get("MESSAGE")
+            stamp = int(row["__REALTIME_TIMESTAMP"]) / 1_000_000
+        except (KeyError, TypeError, ValueError):
+            continue
+        if isinstance(name, str) and name in index and isinstance(message, str):
+            index[name].append((stamp, f"{stamp} journal: {message}"))
+    return index
+
+
+def indexed_lines(index, units, minutes):
+    cutoff = time.time() - minutes * 60
+    return [line for unit in set(units) for stamp, line in (index or {}).get(unit, []) if stamp >= cutoff]
+
+
 def journal_lines(units: list[str], minutes: int, output: str = "short-unix") -> list[str]:
     lines: list[str] = []
     for unit in units:
@@ -255,10 +290,10 @@ def parse_short_unix(line: str) -> tuple[float | None, str]:
     return None, line
 
 
-def last_journal_event(units: list[str], minutes: int, pattern: str) -> dict[str, Any] | None:
+def last_journal_event(units: list[str], minutes: int, pattern: str, *, lines=None) -> dict[str, Any] | None:
     regex = re.compile(pattern)
     matches: list[tuple[float, str]] = []
-    for line in journal_lines(units, minutes):
+    for line in journal_lines(units, minutes) if lines is None else lines:
         if regex.search(line):
             epoch, message = parse_short_unix(line)
             if epoch is not None:
@@ -274,10 +309,10 @@ def last_journal_event(units: list[str], minutes: int, pattern: str) -> dict[str
     }
 
 
-def recent_recordings(units: list[str], minutes: int, output_suffix: str) -> dict[str, Any]:
+def recent_recordings(units: list[str], minutes: int, output_suffix: str, end_epoch: int | None = None, *, lines=None, save_times=None) -> dict[str, Any]:
     events: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
-    for line in journal_lines(units, minutes):
+    for line in journal_lines(units, minutes) if lines is None else lines:
         epoch, message = parse_short_unix(line)
         if epoch is None:
             continue
@@ -302,8 +337,20 @@ def recent_recordings(units: list[str], minutes: int, output_suffix: str) -> dic
             }
         )
     events.sort(key=lambda item: item["epoch"])
+    if save_times is not None:
+        save_times.extend(event["epoch"] for event in events)
     latest = events[-1] if events else None
+    # One shared end time keeps bins aligned across sequential journal queries.
+    end = end_epoch if end_epoch is not None else int(time.time()) + 1
+    counts = [0] * 24
+    for event in events:
+        index = int((event["epoch"] - (end - 86400)) // 3600)
+        if 0 <= index < len(counts):
+            counts[index] += 1
+    # A deliberately short journal lookback cannot describe earlier bins.
     return {
+        "hourly_saves": [count if (24 - i) * 60 <= minutes else None for i, count in enumerate(counts)],
+        "hourly_end_epoch": end,
         "count": len(events),
         "total_bytes": sum(int(item["bytes"]) for item in events),
         "latest": latest,
@@ -317,10 +364,10 @@ def clipping_is_ok(summary: dict[str, Any], warn_count: int, warn_max_samples: i
     return count_ok and samples_ok
 
 
-def clipping_summary(units: list[str], minutes: int, warn_count: int = 50, warn_max_samples: int = 1000000) -> dict[str, Any]:
+def clipping_summary(units: list[str], minutes: int, warn_count: int = 50, warn_max_samples: int = 1000000, *, lines=None) -> dict[str, Any]:
     count = 0
     max_samples = 0
-    for line in journal_lines(units, minutes, output="short"):
+    for line in journal_lines(units, minutes, output="short") if lines is None else lines:
         if "balancing clipped" not in line:
             continue
         count += 1
@@ -394,7 +441,25 @@ def add_check(checks: list[dict[str, Any]], name: str, level: str, ok: bool, mes
     checks.append({"name": name, "level": level if not ok else "ok", "ok": ok, "message": message})
 
 
-def collect_status() -> dict[str, Any]:
+def fresh_timestamp(value, max_age=900):
+    try:
+        at = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return 0 <= (datetime.now(timezone.utc) - at).total_seconds() <= max_age
+    except (AttributeError, ValueError, TypeError):
+        return False
+
+
+def dashboard_remote(env, wifi):
+    # Reuse the timer's actual remote probe only for the same remote.
+    remote = env.get("RCLONE_REMOTE")
+    if remote and fresh_timestamp(wifi.get("generated_at")):
+        for item in wifi.get("checks", []):
+            if item.get("name") == "rclone" and item.get("details", {}).get("remote") == remote:
+                return {"configured": True, "remote": remote, "reachable": item["ok"], "as_of": wifi["generated_at"]}
+    return rclone_status(env)
+
+
+def collect_status(*, dashboard=False, recordings=None) -> dict[str, Any]:
     env = runtime_env()
     channels = channels_list(env)
     pulse_server = env.get("PULSE_SERVER", PULSE_SERVER)
@@ -405,47 +470,66 @@ def collect_status() -> dict[str, Any]:
     clipping_warn_max_samples = int_env(env, "CLIPPING_WARN_MAX_SAMPLES", 1000000)
     sync_window = int_env(env, "MAX_SYNC_SUCCESS_AGE_MINUTES", 30)
 
-    core_services = [service_status(name) for name in ["pulseaudio.service", "rtl_airband.service"]]
+    core_names = ["pulseaudio.service", "rtl_airband.service"]
     timer_requirements = {
         "train-recorder-sync.timer": bool(env.get("RCLONE_REMOTE", "")),
         "train-recorder-health.timer": True,
         "train-recorder-cleanup.timer": True,
     }
-    timers = [service_status(name) for name in timer_requirements]
+    optional = ["train-recorder-wifi-check.timer", "train-recorder-status-history.timer"]
+    states = service_states([*core_names, *timer_requirements, *optional, "train-recorder-dashboard.service", *(f"vox@{c}.service" for c in channels)])
+    core_services = [states[name] for name in core_names]
+    timers = [states[name] for name in [*timer_requirements, *optional]]
+    settings = {c: read_env_file(CONFIG_DIR / f"{c}.env") for c in channels}
+    units = {c: settings[c].get("JOURNAL_UNITS", f"vox@{c}.service").split() for c in channels}
 
     channel_statuses: list[dict[str, Any]] = []
     all_journal_units = ["rtl_airband.service", "train-recorder-sync.service", "train-recorder-cleanup.service"]
+    for names in units.values():
+        all_journal_units.extend(names)
+    journal = journal_index([*all_journal_units, "train-recorder-health.service"], max(journal_window, clipping_window))
+    activity_end = int(time.time()) + 1
     for channel in channels:
-        channel_env = read_env_file(CONFIG_DIR / f"{channel}.env")
+        channel_env = settings[channel]
         service = f"vox@{channel}.service"
         monitor = channel_env.get("PULSE_MONITOR", "")
         output_suffix = channel_env.get("OUTPUT_SUFFIX", f"_{channel}")
-        journal_units = channel_env.get("JOURNAL_UNITS", service).split()
-        last_save = last_journal_event(journal_units, journal_window, rf"Saved .*{re.escape(output_suffix)}\.mp3")
+        journal_units = units[channel]
+        lines = indexed_lines(journal, journal_units, journal_window)
+        last_save = last_journal_event(journal_units, journal_window, rf"Saved .*{re.escape(output_suffix)}\.mp3", lines=lines)
+        save_times = recordings.setdefault(channel, []) if recordings is not None and journal is not None else None
         channel_item = {
             "name": channel,
             "env_file": str(CONFIG_DIR / f"{channel}.env"),
+            "configured_name": channel_env.get("CHANNEL_NAME"),
+            "display_name": channel_env.get("CHANNEL_DISPLAY_NAME", "").strip(),
             "frequency_mhz": channel_env.get("FREQUENCY_MHZ", ""),
-            "service": service_status(service),
+            "service": states[service],
             "pulse_monitor": monitor,
             "pulse_source_exists": monitor in source_names if monitor else False,
             "output_suffix": output_suffix,
             "last_save": last_save,
-            "recent_recordings": recent_recordings(journal_units, journal_window, output_suffix),
-            "clipping": clipping_summary(journal_units, clipping_window, clipping_warn_count, clipping_warn_max_samples),
+            "recent_recordings": recent_recordings(journal_units, journal_window, output_suffix, activity_end, lines=lines, save_times=save_times),
+            "clipping": clipping_summary(journal_units, clipping_window, clipping_warn_count, clipping_warn_max_samples, lines=indexed_lines(journal, journal_units, clipping_window)),
         }
         channel_statuses.append(channel_item)
-        all_journal_units.extend(journal_units)
 
-    sync_last = last_journal_event(["train-recorder-sync.service"], journal_window, r"Finished train-recorder-sync\.service")
-    cleanup_last = last_journal_event(["train-recorder-cleanup.service"], journal_window, r"Finished train-recorder-cleanup\.service")
-    health_last = last_journal_event(["train-recorder-health.service"], journal_window, r"Finished train-recorder-health\.service")
+    sync_last = last_journal_event(["train-recorder-sync.service"], journal_window, r"Finished train-recorder-sync\.service", lines=indexed_lines(journal, ["train-recorder-sync.service"], journal_window))
+    cleanup_last = last_journal_event(["train-recorder-cleanup.service"], journal_window, r"Finished train-recorder-cleanup\.service", lines=indexed_lines(journal, ["train-recorder-cleanup.service"], journal_window))
+    health_last = last_journal_event(["train-recorder-health.service"], journal_window, r"Finished train-recorder-health\.service", lines=indexed_lines(journal, ["train-recorder-health.service"], journal_window))
 
     checks: list[dict[str, Any]] = []
     for item in core_services:
         add_check(checks, item["name"], "fail", bool(item["ok"]), f"{item['name']} active={item['active']}")
+    dashboard_service = states["train-recorder-dashboard.service"]
+    if dashboard_service["enabled"] == "enabled" and not dashboard_service["ok"]:
+        add_check(checks, "Dashboard service", "warn", False, "Enabled dashboard is inactive")
+    if journal is None:
+        add_check(checks, "Journal", "warn", False, "Recorder journal unavailable")
     for item in timers:
-        required = timer_requirements.get(item["name"], True)
+        if item["name"] in optional and item["enabled"] != "enabled":
+            continue
+        required = timer_requirements.get(item["name"], False)
         add_check(
             checks,
             item["name"],
@@ -488,21 +572,22 @@ def collect_status() -> dict[str, Any]:
             f"last sync within {sync_window} minutes",
         )
 
-    rclone = rclone_status(env)
+    wifi_check = wifi_check_state()
+    rclone = dashboard_remote(env, wifi_check) if dashboard else rclone_status(env)
     if rclone["configured"]:
         add_check(checks, "rclone remote", "fail", bool(rclone["reachable"]), rclone.get("error", "reachable"))
 
-    wifi_check = wifi_check_state()
-    if wifi_check.get("available"):
+    if wifi_check.get("available") or states[optional[0]]["ok"]:
+        wifi_check["stale"] = not fresh_timestamp(wifi_check.get("generated_at"))
         add_check(
             checks,
             "Wi-Fi/network check",
             "warn",
-            wifi_check.get("overall") == "ok",
-            f"latest network check {wifi_check.get('overall', 'unknown')}",
+            not wifi_check["stale"] and wifi_check.get("overall") == "ok",
+            "Network sample missing or stale" if wifi_check["stale"] else f"latest network check {wifi_check.get('overall', 'unknown')}",
         )
 
-    clipping = clipping_summary(sorted(set(all_journal_units)), clipping_window, clipping_warn_count, clipping_warn_max_samples)
+    clipping = clipping_summary(sorted(set(all_journal_units)), clipping_window, clipping_warn_count, clipping_warn_max_samples, lines=indexed_lines(journal, all_journal_units, clipping_window))
     add_check(
         checks,
         "SOX clipping",
@@ -523,12 +608,12 @@ def collect_status() -> dict[str, Any]:
     overall = "fail" if failures else "warn" if warnings else "ok"
 
     wifi = wifi_status()
-    dashboard_service = service_status("train-recorder-dashboard.service")
 
     return {
         "reliability": evidence,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "host": platform.node(),
+        "identity": {field: env.get("SITE_" + field.upper(), "") for field in ("name", "location", "description")},
         "network": {
             "hostname": platform.node(),
             "ip_addresses": ip_addresses(),
@@ -543,7 +628,7 @@ def collect_status() -> dict[str, Any]:
             "uptime_seconds": uptime_seconds(),
             "dashboard": {
                 "service": dashboard_service,
-                "flask_available": python_module_available("flask"),
+                "flask_available": dashboard or python_module_available("flask"),
                 "api_path": "/api/status",
             },
         },

@@ -19,6 +19,20 @@ The default example setup:
 - SOX-based VOX recorder services that write one MP3 per transmission.
 - Optional rclone sync/move of recordings to cloud storage.
 
+## Reliability monitoring
+
+The v1.5.0 changes are deployed for soak testing. The latest tagged release is v1.4.0.
+
+Run `sudo /opt/train-recorder/Scripts/site_config.sh doctor` for hardware, watchdog and stream evidence. Enable the optional [history timer](docs/OPERATIONS.md#dashboard-history) to preserve incident records across restarts. The dashboard estimates single-stream availability from RTLSDR-Airband logs and reports unknown time separately.
+
+The [network check](docs/OPERATIONS.md#wi-fi-and-network-check) defaults to monitoring only. Even with recovery enabled, an isolated gateway ping timeout only raises a warning. Use `sudo /opt/train-recorder/Scripts/wifi_check.py --json --no-write-state` to investigate without changing recovery state.
+
+## Operator dashboard · v1.6.0 development
+
+[Light preview](docs/assets/dashboard-overview.png) · [Dark preview](docs/assets/dashboard-dark.png) · [Mobile preview](docs/assets/dashboard-mobile.png) · [Operator guide](docs/OPERATIONS.md#v160-dashboard-preview)
+
+This branch adds a responsive, read-only dashboard with per-channel recording counts, up to 30 days of trends and a Diagnostics view. Display preferences live in the browser. Configure site identity and optional channel labels in `site.yaml`. Existing configurations work without changes. The dashboard runs locally on the trusted LAN and uses no external chart service.
+
 ## Repository Layout
 
 ```text
@@ -36,9 +50,12 @@ Scripts/
   health_check.sh            Dynamic service, PulseAudio, storage, sync, and channel checks.
   doctor.sh                  Read-only install and runtime sanity checker.
   status_json.py             Machine-readable status collector for automation and dashboards.
-  status_history.py          Rolling dashboard status history recorder.
+  status_history.py          Rolling dashboard snapshots and incident collection.
+  reliability.py             Hardware probes, incident labels and stream estimates.
   recording_diagnostics.py   Read-only recent MP3 sample diagnostics for tuning.
   dashboard.py               Optional read-only Flask status dashboard.
+  templates/dashboard.html   Page shell for Overview, Trends and Diagnostics.
+  static/                    Dashboard styles, JavaScript and RailWave Pi logo.
   wifi_check.py              Optional Wi-Fi/network health check with conservative remedy mode.
   validate_deploy.sh         Read-only post-deploy validation checklist.
   collect_diagnostics.sh     Sanitized troubleshooting bundle collector.
@@ -171,11 +188,11 @@ The VOX recorder is intentionally parameterized with environment variables so ad
 
 `Scripts/site_config.sh` is now a thin shell wrapper around the testable Python implementation in `Scripts/site_config.py`. Keep behavior changes in the Python module so unit tests can cover parsing, generation, plan output, and apply reconciliation.
 
-The Python test suite now covers `site_config.py`, `status_json.py`, `wifi_check.py`, `recording_diagnostics.py`, `status_history.py`, and the dashboard API/render helpers. That coverage is intentionally helper-focused so operator-visible regressions are caught without needing a live Pi in CI.
+The Python test suite now covers `site_config.py`, `status_json.py`, `wifi_check.py`, `recording_diagnostics.py`, `status_history.py`, `reliability.py`, and the dashboard API/render helpers. That coverage is intentionally helper-focused so operator-visible regressions are caught without needing a live Pi in CI.
 
 Failure-oriented tests now cover `site_config.py apply` paths for missing runtime directories, partial file-copy failures, `systemctl` failures, stale non-file targets, and restore-note output after backups are created.
 
-GitHub Actions runs shell syntax/ShellCheck, Python unit tests, and Ruff lint/format checks on pushes to `main` and pull requests. To run the same checks on a Linux host:
+GitHub Actions runs shell syntax/ShellCheck, Python unit tests, Chromium dashboard tests and Ruff lint/format checks on pushes to `main` and pull requests. To run the same checks on a Linux host:
 
 ```bash
 bash -n Scripts/*.sh
@@ -184,6 +201,14 @@ python3 -m pip install Flask PyYAML
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p 'test_*.py' -v
 ruff check Scripts tests
 ruff format --check Scripts tests
+```
+
+Run browser checks in a development environment with Flask installed. Playwright and Chromium are test dependencies only. The tests intercept HTTP requests and use simulated status data.
+
+```bash
+python3 -m pip install playwright
+python3 -m playwright install chromium --only-shell
+python3 tests/dashboard_browser.py
 ```
 
 `SC1090` and `SC1091` are excluded because several scripts intentionally source runtime env files from `/etc/train-recorder`.
@@ -196,6 +221,8 @@ Useful variables:
 | `OUTPUT_ROOT` | `/home/pi/Recordings` | Root folder for dated recording directories. |
 | `TEMP_DIR` | `/mnt/ramdisk` | Temporary recording location. |
 | `PULSE_SERVER` | `unix:/run/pulse/native` | PulseAudio server socket used by health checks. |
+| `SITE_NAME`, `SITE_LOCATION`, `SITE_DESCRIPTION` | Optional | Dashboard identity generated from the corresponding fields under `site`. |
+| `DASHBOARD_SITE_NAME` | Unset | Dashboard service environment override for the site heading. |
 | `VOX_CHANNELS` | `freq160545,freq161265` | Comma-separated channel env names used by install/start helpers. |
 | `SOX_VOLUME` | `4` | SOX input gain applied before silence detection and MP3 encoding; may be overridden in a channel env file. |
 | `MIN_BYTES` | `700` | Discard files smaller than this threshold. |
@@ -206,8 +233,8 @@ Useful variables:
 | `CHECK_RECENT_SYNC_SUCCESS` | `true` | Fail health checks when `train-recorder-sync.service` has not finished recently. |
 | `MAX_SYNC_SUCCESS_AGE_MINUTES` | `30` | Recent-success window for the rclone sync service. |
 | `WIFI_CHECK_REMEDY` | `false` | Lets `train-recorder-wifi-check.timer` run `wifi_check.py` in remedy mode instead of check-only mode. |
-| `WIFI_CHECK_ALLOW_REBOOT` | `false` | Allows `wifi_check.py --remedy` to request a reboot after repeated core network failures; keep disabled unless the site has been explicitly tested for this behavior. |
-| `WIFI_CHECK_REBOOT_FAILURE_THRESHOLD` | `3` | Consecutive failed Wi-Fi/network checks required before remedy mode may request one reboot. |
+| `WIFI_CHECK_ALLOW_REBOOT` | `false` | Permits one reboot after staged recovery, cooldown and repeated confirmed losses. Keep disabled during soak testing. |
+| `WIFI_CHECK_REBOOT_FAILURE_THRESHOLD` | `3` | Minimum consecutive confirmed connectivity losses. Application failures alone do not count. |
 | `RCLONE_MIN_AGE` | `15s` | Minimum file age before `sync.sh` allows rclone to move a completed MP3. |
 | `CLIPPING_WINDOW_MINUTES` | `1440` | Journal lookback window used by status, doctor, and dashboard clipping summaries. |
 | `CLIPPING_WARN_COUNT` | `50` | Warning threshold for SOX clipping messages within the clipping window; set `0` to disable the count threshold. |
@@ -221,6 +248,7 @@ Channel environment files also support:
 
 | Variable | Purpose |
 | --- | --- |
+| `CHANNEL_DISPLAY_NAME` | Optional dashboard label generated from a channel’s `display_name` in `site.yaml`. |
 | `FREQUENCY_MHZ` | Human-readable channel frequency for reports. |
 | `HEALTH_CHECK_RECENT_SAVE` | Enables or disables recent-save health warnings for that channel. |
 | `MAX_SAVE_AGE_MINUTES` | Recent-save lookback window for that channel. |

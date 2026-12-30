@@ -67,20 +67,27 @@ Keep the proven RTLSDR-Airband, PulseAudio, SOX, RAM disk and rclone pipeline, h
 
 ### v1.5.0 — Unattended reliability
 
-1. Separate gateway ICMP warnings, DNS retries and isolated dashboard or OneDrive failures from confirmed network loss. Recover missing Wi-Fi or IP connectivity gradually with cooldowns and verification. Keep reboots opt-in and latched.
-2. Keep a bounded incident timeline across boots with network loss, remedies, service failures, USB/SDR trouble, sync failures, stream interruptions, power and restart evidence. Minimize SD writes and exclude secrets.
-3. Show model, revision, temperature, current and since-boot throttling and undervoltage, signal, RAM, swap, disk and USB errors, watchdog configuration and boot evidence in doctor, diagnostics and dashboard.
-4. Track Broadcastify separately from process health using connection and loss messages, reconnect attempts, latest timestamps and estimated 24-hour downtime and availability with explicit gaps.
-5. Surface incidents on the dashboard. Validate watchdog configuration without deliberately interrupting production. Soak-test on site and reserve destructive restart-limit and watchdog tests for accessible test hardware.
-6. Prioritize independent offline detection next. A frozen host cannot send its own alert. Select an external observer and notification channel with the operator before enabling outbound reporting.
+Deployed for soak testing in `9d97b3d`. The release tag is pending [validation](RELEASE.md#v150-validation-before-tagging).
+
+- Staged network recovery now separates confirmed connectivity losses from application failures and isolated gateway warnings. Reboot remains opt-in.
+- The history timer saves a bounded incident timeline across boots. Doctor, diagnostics and the dashboard report Pi hardware, watchdog evidence and estimated single-stream connectivity with unknown time.
+- The remaining work is to review the production soak. Reserve disruptive watchdog and restart-limit tests for accessible test hardware.
+
+Independent offline alerts remain a follow-up. A frozen recorder cannot report its own outage. Select an external observer and notification channel before enabling outbound reporting.
 
 ### v1.6.0 — Operator dashboard
 
-Expand the mobile-friendly summary with site, uptime, SDR, stream, sync, Wi-Fi, recorder and watchdog health. Add per-channel counts, last transmission and airtime, activity charts, service availability, signal, temperature, upload backlog and recovery trends over 24 hours, 7 and 30 days. Show installed versions and configuration drift. Keep access private and document authenticated proxy options.
+Implemented on `develop/v1.6.0` and pending field validation. See the [dashboard preview](OPERATIONS.md#v160-dashboard-preview).
+
+- **Phase 1 completed.** Batched status queries, shared cache, immediate page shell, lighter refresh responses, stale monitoring checks, persistent channel activity, deployment checks, diagnostics archives and automated Chromium coverage.
+- **Phase 2 completed.** Configurable site identity and channel labels, software inventory, light and dark themes, system appearance and configurable refresh. Channel states indicate monitoring, quiet periods, recent saves and faults. [SOX buffering tests](HARDWARE.md#v160-activity-indicator-investigation) ruled out file growth as a reliable live indicator.
+- **Phase 3 pending.** Staged Pi and simulated history checks passed. Validate the upgrade, real reboot persistence, sustained performance and recording continuity using the [release checklist](RELEASE.md#v160-validation-before-tagging). Keep the dashboard private and read-only.
+
+Full desired-state comparison remains available through `site_config.sh diff`. Consider authenticated proxy examples in a future update.
 
 ### v1.7.0 — Recording analytics
 
-Capture metadata before rclone moves files. Evaluate a small SQLite store with batched writes and configurable retention for channel, time, duration, bytes, peak and RMS levels, clipping and upload outcome. Compare hourly and daily traffic, busiest periods, airtime, utilization and audio quality. Flag short bursts, stuck squelch, unusually quiet or clipped audio, activity changes and prolonged silence for operator review. Leave tuning manual.
+Build on the hourly save counts already available in v1.6.0. Investigate a reliable VOX activity signal and capture duration metadata before rclone moves files. Evaluate a small SQLite store with batched writes and configurable retention for channel, time, duration, bytes, peak and RMS levels, clipping and upload outcome. Compare hourly and daily traffic, busiest periods, airtime, utilization and audio quality. Flag short bursts, stuck squelch, unusually quiet or clipped audio, activity changes and prolonged silence for operator review. Leave tuning manual.
 
 ### v1.8.0 — Multiple sites and replacement
 

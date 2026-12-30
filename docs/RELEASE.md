@@ -21,7 +21,7 @@ Use this checklist before tagging a public release.
    ruff format --check Scripts tests
    ```
 
-3. Confirm GitHub Actions passes on `main`, including ShellCheck, Python Tests, and Python Lint and Format jobs.
+3. Confirm GitHub Actions passes on `main`, including ShellCheck, Python tests, Ruff and the [Chromium dashboard checks](../README.md#development-notes).
 
 4. Confirm public docs are current:
 
@@ -60,9 +60,9 @@ Use this checklist before tagging a public release.
 
 8. Update [CHANGELOG.md](../CHANGELOG.md):
 
-   - move `Unreleased` entries to the new version
+   - move only the matching release’s `Unreleased` entries to the new version
    - add the release date
-   - leave an empty `Unreleased` section for future work
+   - keep later development entries under `Unreleased`
 
 9. Create and push the tag:
 
@@ -74,6 +74,27 @@ Use this checklist before tagging a public release.
    If local filesystem permissions block annotated tag creation, fix the local `.git` permissions first. A lightweight tag is acceptable only when the release notes and GitHub release clearly identify the release commit.
 
 10. Create the GitHub release from the tag. Include the tested hardware/OS summary, important validation notes, and any known limitations.
+
+## v1.6.0 validation before tagging
+
+The development build passed staged testing on the two-channel Pi using a temporary directory and Flask’s test client. The page, static assets and four JSON endpoints returned HTTP 200. Local Chromium tests used simulated data with one through four channels. A separate four-channel simulation covered 720 hours. These checks leave the following field tests outstanding.
+
+- Test upgrading a v1.5.0 installation on accessible hardware. Preserve existing site settings and verify both old and new configurations before applying any changes.
+- Run the deploy validator. Check each dashboard asset, the overview, status, history and trend responses, both optional timers where enabled, and the diagnostics archive.
+- Confirm a real save appears once, survives the next history checkpoint and remains after a controlled test reboot. Compare hour boundaries and gaps against retained logs.
+- Observe dashboard latency, CPU, memory, state size and recording continuity as the archive grows. Review at least one full daily cycle, then complete the production soak before tagging.
+- Verify reception separately on the intended multi-channel hardware. Browser layout tests cannot establish RF coverage or SDR capacity.
+
+## v1.5.0 validation before tagging
+
+The reliability changes in `9d97b3d` entered production soak testing on 2026-12-29. All 38 tests passed locally and on the Pi at deployment. The dashboard restarted while RTLSDR-Airband and both VOX processes retained their PIDs. Doctor reported zero failures and warnings. The next scheduled network check passed all five probes with no actions.
+
+Before tagging, review the proposed seven-day soak alongside the standard checks above.
+
+- Check both recording channels, sync runs and any unexplained boots or recovery actions. The default snapshot window is one day, so review it during the soak.
+- Verify that `reliability.stream.as_of` advances after a history run. Compare unknown time with observed availability and review recent events for connection losses.
+- Confirm `wifi-check.json` shows the expected recovery stage and loss count. Review the isolated ping, cooldown and reboot tests without interrupting the production network.
+- Check the diagnostics archive for `configs/incidents.json` and review sensitive data before sharing. Record any gaps in the [incident evidence](OPERATIONS.md#incident-evidence-and-stream-estimates).
 
 ## Current Known Installs
 

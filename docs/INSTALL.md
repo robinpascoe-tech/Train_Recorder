@@ -246,7 +246,8 @@ The wizard prompts are intentionally short. Use this reference when deciding wha
 
 | Prompt | Meaning |
 | --- | --- |
-| Site name | Human-friendly name for this recorder site. Used as the default feed name and in generated config metadata. |
+| Site name | Dashboard identity and default feed name. |
+| Site location / Site description | Optional single-line display fields. Enter keeps the value and `-` clears it. These fields are independent of Broadcastify metadata. |
 | How many frequencies should be recorded | Number of NFM channels to receive and record. All configured frequencies must fit within the usable bandwidth of the selected SDR. |
 | Frequency N in MHz | Radio frequency for this channel, in MHz, for example `160.545`. |
 | Channel env name | Short service/config identifier for the channel, for example `freq160545`. This becomes `/etc/train-recorder/<name>.env` and `vox@<name>.service`, so use letters, numbers, dots, underscores, or dashes only. |
@@ -257,6 +258,7 @@ The wizard prompts are intentionally short. Use this reference when deciding wha
 | Require recent-save health warning for this channel | Whether health checks should warn when this channel has not saved a recording recently. Enable it for active channels; disable it for quiet channels that may go a day or two without traffic. |
 | Max save age minutes | Age threshold used when recent-save health warnings are enabled for the channel. |
 | Enable RTLSDR-Airband AFC for this channel | Enables RTLSDR-Airband automatic frequency correction for the channel. This can help track small tuning offsets; leave disabled if it causes unstable tuning on a quiet or adjacent channel. |
+| Dashboard display name | Optional single-line label such as `ONR Dispatcher`. Enter keeps an existing label. Type `-` to clear it. |
 | Optional RTLSDR-Airband squelch and filter fields | `site.yaml` channel entries may include `squelch_snr_threshold`, `squelch_threshold`, `bandwidth`, or `ctcss`. The wizard preserves existing values, but add new values directly in `site.yaml`; they are generated into the matching RTLSDR-Airband channel block. |
 | Stream one channel to Broadcastify/Icecast | Enables an Icecast/Broadcastify stream output in addition to local recording. |
 | Channel to stream | Channel env name to send to the Icecast/Broadcastify mixer. Usually the primary road or dispatch channel. |
@@ -358,7 +360,7 @@ For long-running installs, configure journal retention so service logs cannot sl
 
 ## Optional Dashboard
 
-The optional dashboard is a small read-only Flask app that uses the same status JSON as `site_config.sh doctor --json`. It is intended for LAN use and listens on port `8080` by default. The dashboard service requires the Debian/Raspberry Pi OS package `python3-flask`.
+The optional dashboard is a small read-only Flask app that shares the status collector with `site_config.sh doctor --json`. It is intended for LAN use and listens on port `8080` by default. The dashboard service requires the Debian/Raspberry Pi OS package `python3-flask`.
 
 Install Flask if the installer did not already do it. Current `install.sh` also checks for Flask when you choose to enable the dashboard from the installer, but manual installs should install it explicitly:
 
@@ -382,7 +384,29 @@ http://<pi-address>:8080/
 
 The service uses `DASHBOARD_HOST` and `DASHBOARD_PORT` environment variables from the systemd unit. Do not expose the dashboard directly to the internet; if remote access is needed, put authentication and TLS in front of it with a separate reverse proxy or VPN.
 
-The dashboard also shows recent recorder `Saved ...` journal events per channel so activity remains visible after rclone has moved local MP3s. The optional history timer writes compact snapshots to `/var/lib/train-recorder/status-history.json` every 5 minutes for the dashboard history panel.
+For an existing installation, update the Python scripts, `Scripts/templates/dashboard.html` and the entire `Scripts/static/` directory together. Restart the dashboard if running. The existing history timer runs the updated collector on its next activation. No extra timer, database, browser test dependency or recorder restart is needed for the dashboard code upgrade.
+
+To customize the heading, edit the existing `site` mapping in `/etc/train-recorder/site.yaml`. For example, retain the other site settings alongside these fields.
+
+```yaml
+site:
+  name: "North Junction"
+  location: "Northern Ontario"
+  description: "Railway radio monitor"
+```
+
+Use the wizard or edit the YAML and follow the normal generate, plan, diff, apply and doctor workflow. Inspect differences in `common.env` for local overrides, including Wi-Fi remedy settings, before applying. Applying generated configuration restarts recorder services. Sites that skip configuration changes retain the hostname fallback until site settings are generated.
+
+The optional history timer runs every five minutes without requiring Flask. See [Dashboard History](OPERATIONS.md#dashboard-history) for storage paths and retention. Verify all tabs, the site heading and the [display controls](OPERATIONS.md#v160-dashboard-preview) on the LAN.
+
+After the first timer run, check the collector and look for a recent `as_of` timestamp in the stream section of doctor.
+
+```bash
+systemctl show train-recorder-status-history.service -p Result
+sudo /opt/train-recorder/Scripts/site_config.sh doctor
+```
+
+A running recorder may show an unknown stream state until a connection event is available. See [Interpreting incident evidence](OPERATIONS.md#incident-evidence-and-stream-estimates).
 
 ## Optional Wi-Fi and Network Check
 
@@ -392,11 +416,10 @@ The optional Wi-Fi/network check records a small JSON state file for the dashboa
 /var/lib/train-recorder/wifi-check.json
 ```
 
-Run a one-time check:
+Run a one-time check without saving state or attempting recovery.
 
 ```bash
-sudo /opt/train-recorder/Scripts/wifi_check.py
-sudo /opt/train-recorder/Scripts/wifi_check.py --json
+sudo /opt/train-recorder/Scripts/wifi_check.py --json --no-write-state
 ```
 
 Enable the check-only timer:
@@ -412,7 +435,7 @@ The timer runs every 5 minutes and does not attempt recovery by default. The sta
 sudo /opt/train-recorder/Scripts/wifi_check.py --remedy
 ```
 
-Remedy mode attempts local network recovery steps supported by the installed tools, such as `wpa_cli reconnect` or restarting an active `dhcpcd`/`wpa_supplicant` service. Reboot is disabled by default. If you explicitly set `WIFI_CHECK_ALLOW_REBOOT=true`, remedy mode may request one reboot after `WIFI_CHECK_REBOOT_FAILURE_THRESHOLD` consecutive core network failures. After that reboot attempt, the script will not request another reboot until a later successful check clears the latch.
+An isolated ping timeout raises a warning. Application failures alone never trigger recovery. Check the [recovery conditions and cooldown](OPERATIONS.md#wi-fi-and-network-check) before enabling automatic actions, especially on a remote Pi. Leave `WIFI_CHECK_ALLOW_REBOOT=false` during soak testing.
 
 To let the timer use remedy mode automatically, set this in `/etc/train-recorder/common.env`:
 

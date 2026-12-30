@@ -56,9 +56,22 @@ RTLSDR-Airband is excellent at receiving multiple nearby NFM channels from one R
 
 `status_history.py` records compact rolling snapshots from `status_json.py` to `/var/lib/train-recorder/status-history.json`. The optional `train-recorder-status-history.timer` runs it every 5 minutes so the dashboard can show 24-hour trend summaries without a database. Clipping counts remain a trend metric, while clipping warning samples follow the configured thresholds.
 
-`dashboard.py` is an optional read-only Flask dashboard for LAN use. It serves a human status view at `/` and raw JSON at `/api/status`.
+The same timer calls `reliability.update()` before collecting a snapshot. It reads the current boot’s journal and saves up to 512 fixed-label events plus collection state in `/var/lib/train-recorder/incidents.json`. This separate file survives reboots on persistent storage. Its event limit and the stream’s 24-hour calculation window are independent of `STATUS_HISTORY_RETENTION_HOURS`.
 
-`wifi_check.py` is an optional network health checker. It records hostname, IPs, Wi-Fi SSID when detectable, default gateway reachability, DNS resolution, rclone reachability, and local dashboard reachability to `/var/lib/train-recorder/wifi-check.json`. The state keeps the most recent failed check summary after recovery so later dashboard views still show the last network trouble point. It can run in check-only mode from `train-recorder-wifi-check.timer`, or in explicit `--remedy` mode for conservative recovery attempts such as `wpa_cli reconnect` or restarting the active Wi-Fi/DHCP service. Reboot remediation is opt-in, threshold-gated, and latched until a successful check clears it so a persistent outage does not trigger a reboot loop.
+`reliability.report()` combines live hardware probes with saved incident and stream data. The Flask dashboard serves the report under `reliability` in `/api/status`. The `/api/history` endpoint serves rolling snapshots. Dashboard requests and doctor reads never advance the journal sample. See [Incident evidence and stream estimates](OPERATIONS.md#incident-evidence-and-stream-estimates).
+
+The dashboard serves its HTML shell without waiting for recorder probes. Concurrent requests share a locked status cache with a ten-second default lifetime. The status collector batches unit properties and relevant journal messages. Dashboard requests can reuse a matching rclone check up to 15 minutes old. Doctor and the scheduled history collector probe rclone directly.
+
+| Read-only endpoint | Data |
+| --- | --- |
+| `/api/overview` | Dashboard status and summary without the snapshot array. |
+| `/api/status` | Full dashboard status including recent snapshots. |
+| `/api/history` | Snapshot history and summary. |
+| `/api/trends` | Hourly metrics as sum and sample-count pairs, plus per-channel save totals where available. |
+
+The history timer is the only scheduled writer of the [hourly archives](OPERATIONS.md#dashboard-history). Counts use the channel identifier and UTC hour. Each repeated journal scan advances counts only past the latest saved timestamp for that channel and hour. Browsers render timestamps in local time. The overview merges newer observations in memory.
+
+`wifi_check.py` stores the latest probes, last failure and recovery state in `/var/lib/train-recorder/wifi-check.json`. The optional Wi-Fi timer defaults to check-only mode. The recovery decision uses `remedy.loss_count` separately from the general `summary.consecutive_failures` counter. See [Wi-Fi and network check](OPERATIONS.md#wi-fi-and-network-check) for the conditions that permit a reconnect or reboot.
 
 `collect_diagnostics.sh` gathers a sanitized support bundle. It includes doctor output, status JSON, service states, timers, journals, package versions, PulseAudio state, storage usage, recording counts, rclone checks, and redacted copies of RailWave Pi configs.
 
