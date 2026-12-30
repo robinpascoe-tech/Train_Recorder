@@ -241,8 +241,7 @@ def check_rclone(env: dict[str, str]) -> dict[str, Any]:
 
 def check_dashboard() -> dict[str, Any]:
     if not service_is_active("train-recorder-dashboard.service"):
-        enabled = run_cmd(["systemctl", "is-enabled", "train-recorder-dashboard.service"])["stdout"] == "enabled"
-        return check_result("dashboard", not enabled, "enabled dashboard inactive" if enabled else "dashboard not enabled", {"configured": enabled})
+        return check_result("dashboard", True, "dashboard service is not active", {"configured": False})
     try:
         with urlopen(f"http://127.0.0.1:{DASHBOARD_PORT}/api/status", timeout=15) as response:
             ok = response.status == 200

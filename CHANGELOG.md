@@ -6,27 +6,16 @@ This project follows a practical release process. Changes before the first publi
 
 ## Unreleased
 
-### v1.6.0 dashboard development
-
-- Redesigned the read-only dashboard with the RailWave Pi logo, responsive channel cards, hourly activity, Trends and Diagnostics. Added per-browser themes and manual or automatic refresh.
-- Added optional site location, site description and channel display names to the wizard and generated settings. Recording paths, file suffixes and service identifiers stay unchanged.
-- Added 30-day hourly sample and recording archives, including separate handling of missing observations, and included both archives in diagnostics.
-- Added OS, application, package, Git and receiver version reporting. Channel states use service, audio, clipping and confirmed save data.
-- Batched journal and systemd queries, serialized cache refreshes and added a smaller `/api/overview` response. The dashboard can reuse a recent probe of the same rclone remote.
-- Added stale-data warnings, optional timer visibility and detection of an enabled but stopped dashboard. An isolated dashboard failure does not trigger Wi-Fi recovery.
-- Added `/api/trends`, static asset validation and a Chromium CI job covering adaptive layouts, display settings and failure handling.
-
-### v1.5.0 reliability changes pending release
-
-#### Added
+### Added
 
 - A persistent 512-event incident timeline collected by the existing history timer and included in diagnostics.
 - Hardware and watchdog readings, stream connection history and estimated 24-hour availability with unknown time shown separately in doctor and the dashboard.
 
-#### Changed
+### Changed
 
 - Wi-Fi recovery now retries DNS, verifies each recovery action and observes a ten-minute cooldown. An isolated gateway ping failure raises a warning. Application failures alone cannot trigger network recovery.
 - `wifi_check.py --no-write-state` now suppresses recovery and reboot requests even when remedy mode is enabled.
+
 - RailWave Pi branding is now reflected across the README, dashboard header, and user-facing documentation while keeping deployed `train-recorder` paths and unit names for compatibility.
 - Documentation updated after the v1.4.0 release to align release notes, roadmap, install dependencies, architecture notes, hardware notes, and agent handoff context with the current product state.
 - `validate_deploy.sh` now warns when `RuntimeWatchdogSec` is disabled so watchdog-adopting sites surface that drift during routine validation.

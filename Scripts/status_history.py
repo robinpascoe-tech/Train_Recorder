@@ -28,9 +28,6 @@ def parse_time(value: str) -> datetime | None:
 
 
 def compact_snapshot(status: dict[str, Any]) -> dict[str, Any]:
-    hardware = status.get("reliability", {}).get("hardware", {})
-    services = list(status.get("services", []))
-    services.extend(c["service"] for c in status.get("channels", []) if "service" in c)
     latest_network = status.get("network", {}).get("latest_check", {})
     checks = [item for item in status.get("checks", []) if isinstance(item, dict)]
     operational_issues = [item for item in checks if not item.get("ok") and item.get("name") != "SOX clipping"]
@@ -39,9 +36,6 @@ def compact_snapshot(status: dict[str, Any]) -> dict[str, Any]:
     operational_overall = "fail" if operational_failures else "warn" if operational_warnings else "ok"
     return {
         "generated_at": status.get("generated_at"),
-        "signal_dbm": hardware.get("signal_dbm"),
-        "temperature_c": hardware.get("temperature_c"),
-        "services_ok": {service["name"]: service["ok"] for service in services},
         "overall": status.get("overall"),
         "operational_overall": operational_overall,
         "operational_failures": operational_failures,
@@ -50,7 +44,7 @@ def compact_snapshot(status: dict[str, Any]) -> dict[str, Any]:
         "warnings": status.get("summary", {}).get("warnings", 0),
         "sync_age_seconds": (status.get("events", {}).get("sync") or {}).get("age_seconds"),
         "health_age_seconds": (status.get("events", {}).get("health") or {}).get("age_seconds"),
-        "wifi_check_overall": latest_network.get("overall") if latest_network.get("available") and not latest_network.get("stale") else None,
+        "wifi_check_overall": latest_network.get("overall") if latest_network.get("available") else None,
         "pending_recordings": status.get("storage", {}).get("pending_recordings", {}).get("count", 0),
         "pending_bytes": status.get("storage", {}).get("pending_recordings", {}).get("total_bytes", 0),
         "clipping_count": status.get("clipping", {}).get("count", 0),
@@ -129,100 +123,12 @@ def summarize(snapshots: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-HOURLY_FILE = STATE_DIR / "hourly-history.json"
-SAVES_FILE = STATE_DIR / "recording-hours.json"
-
-
-def recording_hours(recordings, *, persist=False, now=None):
-    """Merge deduplicated journal epochs with the last timer checkpoint.
-
-    Each hour has its own high-water mark per channel. Losing older journal
-    lines, including during a reboot, must never subtract a recorded save.
-    No recording paths, filenames or individual event lists are persisted.
-    """
-    current = int(now if now is not None else datetime.now(timezone.utc).timestamp()) // 3600 * 3600
-    saved = load_history(SAVES_FILE)
-    rows = {item["epoch"]: item for item in saved if current - 720 * 3600 < item.get("epoch", 0) <= current}
-    changed = len(rows) != len(saved)
-    for name, times in recordings.items():
-        for stamp in sorted(times):
-            hour = int(stamp) // 3600 * 3600
-            if not current - 720 * 3600 < hour <= current:
-                continue
-            values = rows.setdefault(hour, {"epoch": hour, "channels": {}})["channels"]
-            count, last = values.get(name, [0, 0])
-            if stamp > last:
-                values[name] = [count + 1, stamp]
-                changed = True
-        # Only infer a quiet hour when a successful probe actually ran.
-        current_values = rows.setdefault(current, {"epoch": current, "channels": {}})["channels"]
-        if name not in current_values:
-            current_values[name] = [0, 0]
-            changed = True
-    if persist and changed:
-        write_history([rows[k] for k in sorted(rows)], SAVES_FILE, retention_hours=720)
-    return {hour: {name: pair[0] for name, pair in row["channels"].items()} for hour, row in rows.items()}
-
-
-def add_recording_counts(payload, recordings):
-    """Overlay current journal data on the persisted hourly series without writing."""
-    end = (int(parse_time(payload["generated_at"]).timestamp()) // 3600 + 1) * 3600
-    hours = recording_hours(recordings, now=end - 1)
-    for channel in payload["channels"]:
-        recent = channel["recent_recordings"]
-        recent["hourly_end_epoch"] = end
-        recent["hourly_saves"] = [hours.get(hour, {}).get(channel["name"]) for hour in range(end - 86400, end, 3600)]
-
-
-def aggregate_hours(snapshots):
-    """Keep sums and sample counts so multi-hour means weight observations equally."""
-    hours = {}
-    for snap in snapshots:
-        at = parse_time(snap.get("generated_at", ""))
-        if not at:
-            continue
-        hour = int(at.timestamp()) // 3600 * 3600
-        row = hours.setdefault(hour, {"epoch": hour, "samples": 0, "metrics": {}})
-        row["samples"] += 1
-        values = {key: snap.get(key) for key in ("temperature_c", "signal_dbm", "pending_recordings")}
-        if snap.get("wifi_check_overall") in ("ok", "warn", "fail"):
-            values["network_ok"] = snap["wifi_check_overall"] == "ok"
-        values["clipping_ok"] = snap.get("clipping_ok")
-        values.update(snap.get("services_ok", {}))
-        for key, value in values.items():
-            if value is None:
-                continue
-            pair = row["metrics"].setdefault(key, [0, 0])
-            pair[0] += value
-            pair[1] += 1
-    return hours
-
-
-def trend_hours(snapshots, persist=False):
-    # Archive completed hours once. Never rewrite an old hour with just
-    # the tail still present in the rolling snapshot file.
-    now = int(datetime.now(timezone.utc).timestamp()) // 3600 * 3600
-    saved = load_history(HOURLY_FILE)
-    hours = {row["epoch"]: row for row in saved if now - 720 * 3600 < row.get("epoch", 0) < now}
-    recent = aggregate_hours(snapshots)
-    for hour, row in recent.items():
-        if now - 720 * 3600 < hour < now:
-            hours.setdefault(hour, row)
-    complete = [hours[key] for key in sorted(hours)]
-    if persist and complete != saved:
-        write_history(complete, HOURLY_FILE, retention_hours=720)
-    return complete + ([recent[now]] if now in recent else [])
-
-
 def append_snapshot(retention_hours: int = DEFAULT_RETENTION_HOURS) -> dict[str, Any]:
     snapshots = prune_history(load_history(), retention_hours)
     reliability.update()
-    recordings = {}
-    snapshots.append(compact_snapshot(status_json.collect_status(recordings=recordings)))
-    recording_hours(recordings, persist=True)
+    snapshots.append(compact_snapshot(status_json.collect_status()))
     snapshots = prune_history(snapshots, retention_hours)
     write_history(snapshots, retention_hours=retention_hours)
-    trend_hours(snapshots, persist=True)
     return {"path": str(HISTORY_FILE), "summary": summarize(snapshots)}
 
 

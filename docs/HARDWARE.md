@@ -46,10 +46,6 @@ The replacement recorder reported Raspberry Pi 3 Model B Rev 1.2 (revision `a220
 
 Use [doctor and the incident timeline](OPERATIONS.md#investigating-an-outage) to capture the board revision, boot time, temperature, Wi-Fi signal, RAM and swap usage, power flags and watchdog state. Record the readings before power cycling when possible. Since-boot flags cannot describe the previous boot.
 
-### v1.6.0 activity indicator investigation
-
-On the Pi, idle SOX recorders held zero-byte MP3 files open. A separate memory-only SOX 14.4.2 test fed silence, ten seconds of synthetic signal and trailing silence. The first visible encoded bytes arrived during the trailing silence. File existence and size changes therefore cannot reliably establish live radio activity. The dashboard reports completed saves. A future live indicator needs direct, validated evidence from the audio path.
-
 ## Recommended Hardware Information to Capture
 
 For each deployment, record:

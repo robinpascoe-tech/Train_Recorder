@@ -8,11 +8,6 @@ wifi_check = load_script_module("Scripts/wifi_check.py", "train_recorder_wifi_ch
 
 
 class WifiCheckTests(unittest.TestCase):
-    def test_stopped_dashboard_only_fails_if_enabled(self):
-        with mock.patch.object(wifi_check, "service_is_active", return_value=False), mock.patch.object(wifi_check, "run_cmd", side_effect=[{"stdout": "enabled"}, {"stdout": "disabled"}]):
-            self.assertFalse(wifi_check.check_dashboard()["ok"])
-            self.assertTrue(wifi_check.check_dashboard()["ok"])
-
     def test_reboot_policy_requests_single_reboot_after_threshold(self):
         env = {
             "WIFI_CHECK_ALLOW_REBOOT": "true",

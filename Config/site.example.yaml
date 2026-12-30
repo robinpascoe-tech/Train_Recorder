@@ -4,8 +4,6 @@
 #   sudo /opt/train-recorder/Scripts/site_config.sh wizard
 site:
   name: Ontario Northland Railway - New Liskeard
-  location: "New Liskeard, Ontario"
-  description: "Railway radio monitor"
   output_root: /home/pi/Recordings
   temp_dir: /mnt/ramdisk
   pulse_server: unix:/run/pulse/native
@@ -42,7 +40,6 @@ broadcastify:
 
 channels:
   - name: freq160545
-    display_name: "ONR Dispatcher"
     frequency_mhz: 160.545
     pulse_sink: myfreq1sink
     output_suffix: _160.545
@@ -54,7 +51,6 @@ channels:
     afc: true
     stream_ampfactor: 1.5
   - name: freq161265
-    display_name: "Road Channel"
     frequency_mhz: 161.265
     pulse_sink: myfreq2sink
     output_suffix: _161.265
